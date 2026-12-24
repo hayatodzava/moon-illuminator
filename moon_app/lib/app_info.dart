@@ -1,7 +1,7 @@
 /// Версия приложения должна совпадать с `version:` в pubspec.yaml.
 /// Это проверяется тестом `app_info_test.dart`.
-const String kAppVersion = '0.3.0';
-const int kAppBuild = 3;
+const String kAppVersion = '0.4.0';
+const int kAppBuild = 4;
 
 const String kRepoOwner = 'hayatodzava';
 const String kRepoName = 'moon-illuminator';

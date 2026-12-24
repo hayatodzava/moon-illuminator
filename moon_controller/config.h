@@ -7,7 +7,7 @@
 // прошейте плату заново и подберите блок питания с запасом по току.
 
 namespace cfg {
-constexpr char FIRMWARE_VERSION[] = "0.3.0";
+constexpr char FIRMWARE_VERSION[] = "0.4.0";
 
 // --- Светодиоды ---
 // D5 = GPIO14, безопасный выход, не strapping-пин.

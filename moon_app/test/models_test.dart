@@ -28,31 +28,126 @@ void main() {
     });
 
     test('customPaletteForRgb повторяет формулу прошивки и HEX', () {
+      // «Свой цвет» — ровно один сплошной цвет, без светлого блика.
       final palette = customPaletteForRgb(0x3366CC);
       expect(palette.id, 'custom');
-      expect(palette.colors, hasLength(4));
-      expect(palette.colors[2], const Color(0xFF3366CC));
-      final deep = palette.colors[0];
-      final mid = palette.colors[1];
-      expect((deep.r * 255).round(), (0x33 * 0.16).round());
-      expect((deep.g * 255).round(), (0x66 * 0.16).round());
-      expect((mid.b * 255).round(), (0xCC * 0.52).round());
-      final highlight = palette.colors[3];
-      expect((highlight.r * 255).round(), (0x33 + (255 - 0x33) * 0.32).round());
-      expect((highlight.g * 255).round(), (0x66 + (255 - 0x66) * 0.32).round());
-      expect((highlight.b * 255).round(), (0xCC + (255 - 0xCC) * 0.32).round());
-      expect(
-        customPaletteForRgb(0).colors,
-        everyElement(const Color(0xFF000000)),
-      );
+      expect(palette.title, 'Свой цвет');
+      expect(palette.colors, [const Color(0xFF3366CC)]);
+      expect(palette.positions, isNull);
+      for (final pos in [0.0, 0.13, 0.25, 0.5, 0.999, 1.0]) {
+        expect(samplePaletteDef(palette, pos), const Color(0xFF3366CC));
+      }
+      final gradient = paletteGradient(palette);
+      final gradientColors = (gradient as LinearGradient).colors;
+      expect(gradientColors, everyElement(const Color(0xFF3366CC)));
+      expect(customPaletteForRgb(0).colors, [const Color(0xFF000000)]);
       expect(colorToHex(0x12ABEF), '#12ABEF');
       expect(colorToHex(0), '#000000');
-      expect(
-        paletteForStatus('custom', 0x3366CC).colors[2],
+      expect(paletteForStatus('custom', 0x3366CC).colors, [
         const Color(0xFF3366CC),
-      );
+      ]);
       expect(paletteForStatus('ocean', 0x3366CC).id, 'ocean');
+      expect(isKnownPalette('custom2'), isTrue);
+      expect(isKnownPalette('custom3'), isTrue);
+      expect(paletteFor('custom2').title, 'Свой двойной градиент');
+      expect(paletteFor('custom3').title, 'Свой тройной градиент');
     });
+
+    test('двойной градиент: два цвета, позиции по кольцу и замыкание', () {
+      final palette = customGradientPalette(
+        id: 'custom2',
+        color1: 0xFF0000,
+        color2: 0x0000FF,
+        positions: const [0, 128, 192],
+      );
+      expect(palette.title, 'Свой двойной градиент');
+      expect(palette.positions, [0, 128]);
+      expect(palette.colors, [
+        const Color(0xFFFF0000),
+        const Color(0xFF0000FF),
+      ]);
+      expect(samplePaletteDef(palette, 0), const Color(0xFFFF0000));
+      expect(samplePaletteDef(palette, 128 / 256), const Color(0xFF0000FF));
+      expect(samplePaletteDef(palette, 0.25), const Color(0xFF800080));
+      expect(samplePaletteDef(palette, 0.75), const Color(0xFF800080));
+      expect(
+        (samplePaletteDef(palette, 0.9999).r * 255).round(),
+        greaterThanOrEqualTo(253),
+      );
+      // Переставленные цвета сортируются по позициям.
+      final reordered = customGradientPalette(
+        id: 'custom2',
+        color1: 0x00FF00,
+        color2: 0xFF0000,
+        positions: const [200, 20, 192],
+      );
+      expect(reordered.positions, [20, 200]);
+      expect(reordered.colors, [
+        const Color(0xFFFF0000),
+        const Color(0xFF00FF00),
+      ]);
+      expect(samplePaletteDef(reordered, 20 / 256), const Color(0xFFFF0000));
+      expect(samplePaletteDef(reordered, 200 / 256), const Color(0xFF00FF00));
+      // Превью-градиент всегда содержит 33 цвета, даже для двух опорных.
+      expect(
+        (paletteGradient(palette) as LinearGradient).colors,
+        hasLength(33),
+      );
+    });
+
+    test(
+      'тройной градиент: три цвета в произвольных точках и плавный стык',
+      () {
+        final palette = customGradientPalette(
+          id: 'custom3',
+          color1: 0xFF0000,
+          color2: 0x00FF00,
+          color3: 0x0000FF,
+          positions: const [20, 100, 180],
+        );
+        expect(palette.title, 'Свой тройной градиент');
+        expect(palette.positions, [20, 100, 180]);
+        expect(samplePaletteDef(palette, 20 / 256), const Color(0xFFFF0000));
+        expect(samplePaletteDef(palette, 100 / 256), const Color(0xFF00FF00));
+        expect(samplePaletteDef(palette, 180 / 256), const Color(0xFF0000FF));
+        expect(samplePaletteDef(palette, 60 / 256), const Color(0xFF808000));
+        expect(samplePaletteDef(palette, 140 / 256), const Color(0xFF008080));
+        final wrap = samplePaletteDef(palette, 220 / 256);
+        expect(wrap.g, 0);
+        expect(wrap.r, greaterThan(0));
+        expect(wrap.b, greaterThan(0));
+        final nearOne = samplePaletteDef(palette, 0.9999);
+        final zero = samplePaletteDef(palette, 0);
+        expect(
+          ((nearOne.r - zero.r) * 255).abs().round(),
+          lessThanOrEqualTo(3),
+        );
+        expect(
+          ((nearOne.g - zero.g) * 255).abs().round(),
+          lessThanOrEqualTo(3),
+        );
+        expect(
+          ((nearOne.b - zero.b) * 255).abs().round(),
+          lessThanOrEqualTo(3),
+        );
+        final unsorted = customGradientPalette(
+          id: 'custom3',
+          color1: 0x0000FF,
+          color2: 0xFF0000,
+          color3: 0x00FF00,
+          positions: const [180, 20, 100],
+        );
+        expect(unsorted.positions, [20, 100, 180]);
+        expect(unsorted.colors, [
+          const Color(0xFFFF0000),
+          const Color(0xFF00FF00),
+          const Color(0xFF0000FF),
+        ]);
+        expect(gradientPositionDegrees(0), '0°');
+        expect(gradientPositionDegrees(128), '180°');
+        expect(gradientPositionDegrees(255), '359°');
+      },
+    );
   });
 
   group('время и шаг шкалы 5 минут', () {
@@ -325,13 +420,16 @@ void main() {
   group('DeviceStatus', () {
     test('разбор ответа v0.3: комната, свой цвет и лимит тока', () {
       final json = statusJson()
-        ..['palette'] = 'custom'
+        ..['palette'] = 'custom3'
         ..['color'] = 0x12ABEF
+        ..['color2'] = 0x22CC88
+        ..['color3'] = 0xAA44FF
+        ..['positions'] = [12, 90, 210]
         ..['currentLimitMa'] = 2300
         ..['powerLimited'] = true;
       final status = DeviceStatus.fromJson(json);
       expect(status.device, 'moonlamp');
-      expect(status.version, '0.3.0');
+      expect(status.version, '0.4.0');
       expect(status.power, isTrue);
       expect(status.brightness, 60);
       expect(status.ledCount, 82);
@@ -343,6 +441,11 @@ void main() {
       expect(status.clockLabel, '09:00');
       expect(status.dateLabel, '22.12.2026');
       expect(status.customColor, 0x12ABEF);
+      expect(status.gradientColor2, 0x22CC88);
+      expect(status.gradientColor3, 0xAA44FF);
+      expect(status.gradientPositions, [12, 90, 210]);
+      expect(status.activePalette.id, 'custom3');
+      expect(status.activePalette.positions, [12, 90, 210]);
       expect(status.currentLimitMa, 2300);
       expect(status.powerLimited, isTrue);
       expect(status.connectionLabel, 'В сети');
@@ -350,6 +453,9 @@ void main() {
       final withCount = status.withCommandsCount(5);
       expect(withCount.commandsCount, 5);
       expect(withCount.customColor, 0x12ABEF);
+      expect(withCount.gradientColor2, 0x22CC88);
+      expect(withCount.gradientColor3, 0xAA44FF);
+      expect(withCount.gradientPositions, [12, 90, 210]);
       expect(withCount.currentLimitMa, 2300);
       expect(status.commandsCount, 1);
     });
@@ -357,12 +463,30 @@ void main() {
     test('ответ старой прошивки без color/currentLimitMa получает безопасные значения', () {
       final old = statusJson()
         ..remove('color')
+        ..remove('color2')
+        ..remove('color3')
+        ..remove('positions')
         ..remove('currentLimitMa')
         ..remove('powerLimited');
       final status = DeviceStatus.fromJson(old);
       expect(status.customColor, kDefaultCustomColor);
+      expect(status.gradientColor2, kDefaultGradientColor2);
+      expect(status.gradientColor3, kDefaultGradientColor3);
+      expect(status.gradientPositions, kDefaultGradientPositions);
       expect(status.currentLimitMa, 1800);
       expect(status.powerLimited, isFalse);
+    });
+
+    test('некорректные позиции градиента отклоняются', () {
+      for (final bad in [
+        [1, 2],
+        [1, 2, 256],
+        [1, 2, -1],
+        ['1', 2, 3],
+      ]) {
+        final json = statusJson()..['positions'] = bad;
+        expect(() => DeviceStatus.fromJson(json), throwsFormatException);
+      }
     });
 
     test('нет датчика и режим точки настройки', () {

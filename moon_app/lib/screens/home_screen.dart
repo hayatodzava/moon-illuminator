@@ -9,6 +9,7 @@ import '../models.dart';
 import '../moon_catalog.dart';
 import '../updater.dart';
 import '../widgets/color_picker_dialog.dart';
+import '../widgets/gradient_editor_dialog.dart';
 import '../widgets/moon_visual.dart';
 import 'schedule_screen.dart';
 import 'updates_screen.dart';
@@ -85,6 +86,32 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!ok) _showActionError();
   }
 
+  Future<void> _pickCustomGradient(
+    DeviceStatus status,
+    String paletteId,
+  ) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final triple = paletteId == kCustom3PaletteId;
+    final result = await showMoonGradientEditor(
+      context,
+      paletteId: paletteId,
+      colors: [
+        status.customColor,
+        status.gradientColor2,
+        if (triple) status.gradientColor3,
+      ],
+      positions: status.gradientPositions,
+    );
+    if (!mounted || result == null) return;
+    final ok = await _controller.setCustomGradient(
+      palette: paletteId,
+      colors: result.colors,
+      positions: result.positions,
+    );
+    if (!mounted) return;
+    if (!ok) _showActionError();
+  }
+
   void _showActionError() {
     final message = _controller.actionError;
     if (!mounted || message == null) return;
@@ -125,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final online = _controller.isOnline;
         final activePalette = status == null
             ? kPalettes.first
-            : paletteForStatus(status.palette, status.customColor);
+            : status.activePalette;
         return NightBackground(
           child: Scaffold(
             backgroundColor: Colors.transparent,
@@ -263,9 +290,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                 _PaletteStrip(
                                   selectedId: status.palette,
                                   customColor: status.customColor,
+                                  gradientColor2: status.gradientColor2,
+                                  gradientColor3: status.gradientColor3,
+                                  gradientPositions: status.gradientPositions,
                                   onCustomTap: () {
                                     if (!online) return;
                                     unawaited(_pickCustomColor(status));
+                                  },
+                                  onGradientTap: (paletteId) {
+                                    if (!online) return;
+                                    unawaited(
+                                      _pickCustomGradient(status, paletteId),
+                                    );
                                   },
                                   onSelected: (palette) {
                                     if (!online) return;
@@ -748,7 +784,7 @@ class _PowerAndBrightnessCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = paletteForStatus(status.palette, status.customColor);
+    final palette = status.activePalette;
     final brightness = (brightnessOverride ?? status.brightness.toDouble())
         .clamp(1.0, 100.0)
         .toDouble();
@@ -1092,14 +1128,22 @@ class _PaletteStrip extends StatelessWidget {
   const _PaletteStrip({
     required this.selectedId,
     required this.customColor,
+    required this.gradientColor2,
+    required this.gradientColor3,
+    required this.gradientPositions,
     required this.onSelected,
     required this.onCustomTap,
+    required this.onGradientTap,
   });
 
   final String selectedId;
   final int customColor;
+  final int gradientColor2;
+  final int gradientColor3;
+  final List<int> gradientPositions;
   final ValueChanged<PaletteDef> onSelected;
   final VoidCallback onCustomTap;
+  final ValueChanged<String> onGradientTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1108,14 +1152,25 @@ class _PaletteStrip extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         clipBehavior: Clip.none,
-        itemCount: kPalettes.length + 1,
+        itemCount: kPalettes.length + kCustomPaletteIds.length,
         separatorBuilder: (_, _) => const SizedBox(width: 9),
         itemBuilder: (context, index) {
-          final isCustom = index == kPalettes.length;
-          final palette = isCustom
+          final customIndex = index - kPalettes.length;
+          final isCustom = customIndex >= 0;
+          final customId = isCustom ? kCustomPaletteIds[customIndex] : null;
+          final palette = !isCustom
+              ? kPalettes[index]
+              : customId == kCustomPaletteId
               ? customPaletteForRgb(customColor)
-              : kPalettes[index];
+              : customGradientPalette(
+                  id: customId!,
+                  color1: customColor,
+                  color2: gradientColor2,
+                  color3: gradientColor3,
+                  positions: gradientPositions,
+                );
           final selected = palette.id == selectedId;
+          final accentColor = isCustom ? palette.lightColor : palette.mainColor;
           return Material(
             color: selected
                 ? AppColors.surfaceHigher
@@ -1123,17 +1178,21 @@ class _PaletteStrip extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             child: InkWell(
               key: Key('palette-${palette.id}'),
-              onTap: isCustom ? onCustomTap : () => onSelected(palette),
+              onTap: !isCustom
+                  ? () => onSelected(palette)
+                  : customId == kCustomPaletteId
+                  ? onCustomTap
+                  : () => onGradientTap(customId!),
               borderRadius: BorderRadius.circular(18),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                width: 108,
+                width: isCustom && customId != kCustomPaletteId ? 138 : 108,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: selected
-                        ? palette.mainColor.withValues(alpha: 0.85)
+                        ? accentColor.withValues(alpha: 0.95)
                         : AppColors.outline,
                     width: selected ? 1.35 : 1,
                   ),
@@ -1159,11 +1218,13 @@ class _PaletteStrip extends StatelessWidget {
                               ],
                             )
                           : isCustom
-                          ? const Icon(
-                              Icons.colorize_rounded,
+                          ? Icon(
+                              customId == kCustomPaletteId
+                                  ? Icons.colorize_rounded
+                                  : Icons.gradient_rounded,
                               size: 17,
                               color: Colors.white,
-                              shadows: [
+                              shadows: const [
                                 Shadow(color: Color(0x99000000), blurRadius: 5),
                               ],
                             )
@@ -1172,13 +1233,14 @@ class _PaletteStrip extends StatelessWidget {
                     const Spacer(),
                     Text(
                       palette.title,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: selected
                             ? AppColors.textPrimary
                             : AppColors.textSecondary,
                         fontSize: 12.5,
+                        height: 1.1,
                         fontWeight: selected
                             ? FontWeight.w600
                             : FontWeight.w500,

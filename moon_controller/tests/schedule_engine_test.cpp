@@ -27,22 +27,31 @@ int main() {
   CHECK(MODE_ENUM_END == MODE_COUNT);
   CHECK(MODE_COUNT == 16);
   CHECK(PALETTE_COUNT == 14);
-  CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 1);
+  CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 3);
   CHECK(PALETTE_CUSTOM_INDEX == PALETTE_COUNT);
+  CHECK(PALETTE_CUSTOM2_INDEX == PALETTE_COUNT + 1);
+  CHECK(PALETTE_CUSTOM3_INDEX == PALETTE_COUNT + 2);
   CHECK(modeIndex("solid") == 0);
   CHECK(modeIndex("confetti") == 15);
   CHECK(modeIndex("no-such-mode") == -1);
   CHECK(paletteIndex("amber") == 0);
   CHECK(paletteIndex("prism") == 13);
   CHECK(paletteIndex("custom") == PALETTE_CUSTOM_INDEX);
+  CHECK(paletteIndex("custom2") == PALETTE_CUSTOM2_INDEX);
+  CHECK(paletteIndex("custom3") == PALETTE_CUSTOM3_INDEX);
   CHECK(paletteIndex("no-such-palette") == -1);
-  CHECK(sizeof(LightState) == 12);
-  CHECK(sizeof(Command) == 16);
+  CHECK(sizeof(LightState) == 18);
+  CHECK(sizeof(Command) == 14);
 
   const LightState defaults = defaultState();
   CHECK(isValidState(defaults));
   CHECK(defaults.power == 0);
   CHECK(defaults.customColor == DEFAULT_CUSTOM_COLOR);
+  CHECK(defaults.gradientColor2 == DEFAULT_GRADIENT_COLOR2);
+  CHECK(defaults.gradientColor3 == DEFAULT_GRADIENT_COLOR3);
+  CHECK(defaults.gradientPositions[0] == 0);
+  CHECK(defaults.gradientPositions[1] == 128);
+  CHECK(defaults.gradientPositions[2] == 192);
 
   Command c = makeCommand(1, 9 * 60, CHANGE_BRIGHTNESS);
   CHECK(isValidCommand(c));
@@ -67,8 +76,11 @@ int main() {
   c.palette = PALETTE_CUSTOM_INDEX;
   c.customColor = 0xABCDEF;
   CHECK(isValidCommand(c));
-  c.customColor = 0x1000000UL;
-  CHECK(!isValidCommand(c));
+  CHECK(static_cast<uint32_t>(c.customColor) == 0xABCDEF);
+  c.palette = PALETTE_CUSTOM2_INDEX;
+  CHECK(isValidCommand(c));
+  c.palette = PALETTE_CUSTOM3_INDEX;
+  CHECK(isValidCommand(c));
   c = makeCommand(1, 0, CHANGE_BRIGHTNESS);
   c.brightness = 0;
   CHECK(!isValidCommand(c));
@@ -218,11 +230,64 @@ int main() {
   state.palette = PALETTE_CUSTOM_INDEX;
   state.customColor = 0xFF00AA;
   CHECK(isValidState(state));
-  state.customColor = 0x1000000UL;
-  CHECK(!isValidState(state));
   state = defaults;
   state.palette = PALETTE_ID_COUNT;
   CHECK(!isValidState(state));
+
+  // Двойной/тройной градиент: валидные позиции и переключение командой
+  // на уже сохранённые цвета/позиции состояния.
+  state = defaults;
+  state.palette = PALETTE_CUSTOM2_INDEX;
+  state.customColor = 0xFF2010;
+  state.gradientColor2 = 0x1040FF;
+  state.gradientPositions[0] = 10;
+  state.gradientPositions[1] = 140;
+  CHECK(isValidState(state));
+  state.gradientPositions[1] = 10;
+  CHECK(!isValidState(state));
+  state.gradientPositions[1] = 140;
+  state.palette = PALETTE_CUSTOM3_INDEX;
+  state.gradientColor3 = 0x20C060;
+  state.gradientPositions[2] = 220;
+  CHECK(isValidState(state));
+  state.gradientPositions[2] = 140;
+  CHECK(!isValidState(state));
+  state.gradientPositions[2] = 10;
+  CHECK(!isValidState(state));
+
+  Command toDouble = makeCommand(70, 700, CHANGE_PALETTE);
+  toDouble.palette = PALETTE_CUSTOM2_INDEX;
+  state = defaults;
+  state.customColor = 0xFF2010;
+  state.gradientColor2 = 0x1040FF;
+  state.gradientPositions[0] = 10;
+  state.gradientPositions[1] = 140;
+  state.palette = 2;
+  CHECK(applyCommandsAtMinute(&toDouble, 1, 700, state) == 1);
+  CHECK(state.palette == PALETTE_CUSTOM2_INDEX);
+  CHECK(state.customColor == 0xFF2010);
+  CHECK(state.gradientColor2 == 0x1040FF);
+  CHECK(state.gradientPositions[0] == 10 && state.gradientPositions[1] == 140);
+
+  Command toTriple = makeCommand(71, 701, CHANGE_PALETTE);
+  toTriple.palette = PALETTE_CUSTOM3_INDEX;
+  toTriple.customColor = 0x000000;  // не должен затирать цвета градиента
+  CHECK(applyCommandsAtMinute(&toTriple, 1, 701, state) == 1);
+  CHECK(state.palette == PALETTE_CUSTOM3_INDEX);
+  CHECK(state.customColor == 0xFF2010);
+  CHECK(state.gradientColor2 == 0x1040FF);
+  CHECK(state.gradientColor3 == DEFAULT_GRADIENT_COLOR3);
+  CHECK(state.gradientPositions[2] == 192);
+
+  // Снимок сплошного цвета в команде по-прежнему применяется только к custom.
+  Command solidColor = makeCommand(72, 702, CHANGE_PALETTE);
+  solidColor.palette = PALETTE_CUSTOM_INDEX;
+  solidColor.customColor = 0x12ABEF;
+  CHECK(applyCommandsAtMinute(&solidColor, 1, 702, state) == 1);
+  CHECK(state.palette == PALETTE_CUSTOM_INDEX);
+  CHECK(state.customColor == 0x12ABEF);
+  CHECK(state.gradientColor2 == 0x1040FF);
+  CHECK(state.gradientPositions[0] == 10);
 
   return testSummary("schedule_engine_test");
 }

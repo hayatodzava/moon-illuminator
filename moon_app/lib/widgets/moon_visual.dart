@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
@@ -49,15 +50,6 @@ class _MoonPainter extends CustomPainter {
     (-0.64, -0.02, 0.040),
   ];
 
-  static double _frac(double value) => value - value.floorToDouble();
-
-  static Color _sample(List<Color> colors, double position) {
-    final wrapped = _frac(position);
-    final scaled = wrapped * (colors.length - 1);
-    final index = math.min(scaled.floor(), colors.length - 2);
-    return Color.lerp(colors[index], colors[index + 1], scaled - index)!;
-  }
-
   static double _hash(int index, int salt) {
     var x = (index + 1) * 0x9E3779B1 + salt * 0x85EBCA77;
     x &= 0x7fffffff;
@@ -68,10 +60,8 @@ class _MoonPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final palette = paletteForStatus(
-      status?.palette,
-      status?.customColor ?? kDefaultCustomColor,
-    );
+    final palette =
+        status?.activePalette ?? paletteForStatus('amber', kDefaultCustomColor);
     final lit = status?.outputOn ?? false;
     final powerRequested = status?.power ?? false;
     final fraction = lit
@@ -128,7 +118,7 @@ class _MoonPainter extends CustomPainter {
       final angle = -math.pi / 2 + i / dots * math.pi * 2;
       final dotCenter =
           center + Offset(math.cos(angle), math.sin(angle)) * ringRadius;
-      final color = _sample(palette.colors, i / dots);
+      final color = samplePaletteDef(palette, i / dots);
       if (fraction > 0) {
         canvas.drawCircle(
           dotCenter,
@@ -270,6 +260,9 @@ class _MoonPainter extends CustomPainter {
         a.effectiveBrightness != b.effectiveBrightness ||
         a.palette != b.palette ||
         a.customColor != b.customColor ||
+        a.gradientColor2 != b.gradientColor2 ||
+        a.gradientColor3 != b.gradientColor3 ||
+        !listEquals(a.gradientPositions, b.gradientPositions) ||
         a.mode != b.mode;
   }
 }

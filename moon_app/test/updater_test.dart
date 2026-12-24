@@ -244,7 +244,7 @@ void main() {
       feed = FakeUpdateFeed(firmwareBytes: firmware);
       feed.catalog = makeUpdateCatalog(firmware: firmware);
       api = FakeMoonApi(status: makeStatus(version: '0.1.0'))
-        ..rebootVersionAfterUpload = '0.3.0';
+        ..rebootVersionAfterUpload = '0.4.0';
       controller = await startedController(
         api: api,
         firmwareRestartTimeout: const Duration(milliseconds: 500),
@@ -283,12 +283,12 @@ void main() {
       expect(await manager.openAppDownload(), isTrue);
       expect(opened, [
         Uri.parse(
-          'https://github.com/hayatodzava/moon-illuminator/releases/download/v0.4.0/moon-app-0.4.0.apk',
+          'https://github.com/hayatodzava/moon-illuminator/releases/download/v0.5.0/moon-app-0.5.0.apk',
         ),
       ]);
       expect(manager.urlError, isNull);
       expect(await manager.openReleasePage(), isTrue);
-      expect(opened.last.path, contains('/releases/tag/v0.4.0'));
+      expect(opened.last.path, contains('/releases/tag/v0.5.0'));
     });
 
     test('скачивает прошивку в память телефона, проверяет SHA-256 и загружает в лампу', () async {
@@ -309,8 +309,8 @@ void main() {
       expect(progressValues, contains(1.0));
       final downloaded = manager.downloadedFirmware;
       expect(downloaded, isNotNull);
-      expect(downloaded!.version, '0.3.0');
-      expect(downloaded.fileName, 'moon-controller-0.3.0.bin');
+      expect(downloaded!.version, '0.4.0');
+      expect(downloaded.fileName, 'moon-controller-0.4.0.bin');
       final file = File(downloaded.filePath);
       expect(await file.exists(), isTrue);
       expect(await file.length(), firmware.length);
@@ -319,13 +319,13 @@ void main() {
       await manager.uploadDownloadedFirmware();
       expect(api.uploadFirmwareCalls, 1);
       expect(api.uploadedFirmwareBytes, firmware);
-      expect(api.uploadedFirmwareName, 'moon-controller-0.3.0.bin');
+      expect(api.uploadedFirmwareName, 'moon-controller-0.4.0.bin');
       expect(manager.uploading, isFalse);
       expect(manager.uploadSuccess, isTrue);
       expect(manager.uploadError, isNull);
       expect(manager.firmwareUpdateAvailable, isFalse);
       expect(manager.appUpdateAvailable, isTrue);
-      expect(controller.status!.version, '0.3.0');
+      expect(controller.status!.version, '0.4.0');
     });
 
     test(

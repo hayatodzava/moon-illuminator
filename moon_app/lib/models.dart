@@ -216,6 +216,9 @@ class LightPatch {
     this.mode,
     this.palette,
     this.color,
+    this.color2,
+    this.color3,
+    this.positions,
     this.currentLimitMa,
     this.speed,
   });
@@ -225,6 +228,9 @@ class LightPatch {
   final String? mode;
   final String? palette;
   final int? color;
+  final int? color2;
+  final int? color3;
+  final List<int>? positions;
   final int? currentLimitMa;
   final int? speed;
 
@@ -234,6 +240,9 @@ class LightPatch {
       mode == null &&
       palette == null &&
       color == null &&
+      color2 == null &&
+      color3 == null &&
+      positions == null &&
       currentLimitMa == null &&
       speed == null;
 
@@ -243,6 +252,9 @@ class LightPatch {
     if (mode != null) 'mode': mode,
     if (palette != null) 'palette': palette,
     if (color != null) 'color': color,
+    if (color2 != null) 'color2': color2,
+    if (color3 != null) 'color3': color3,
+    if (positions != null) 'positions': positions,
     if (currentLimitMa != null) 'currentLimitMa': currentLimitMa,
     if (speed != null) 'speed': speed,
   };
@@ -332,6 +344,9 @@ class DeviceStatus {
     required this.mode,
     required this.palette,
     this.customColor = kDefaultCustomColor,
+    this.gradientColor2 = kDefaultGradientColor2,
+    this.gradientColor3 = kDefaultGradientColor3,
+    this.gradientPositions = kDefaultGradientPositions,
     this.currentLimitMa = 1800,
     this.powerLimited = false,
     required this.speed,
@@ -374,6 +389,26 @@ class DeviceStatus {
     final int customColor = colorRaw is int
         ? colorRaw & 0xFFFFFF
         : kDefaultCustomColor;
+    final color2Raw = json['color2'];
+    final int gradientColor2 = color2Raw is int
+        ? color2Raw & 0xFFFFFF
+        : kDefaultGradientColor2;
+    final color3Raw = json['color3'];
+    final int gradientColor3 = color3Raw is int
+        ? color3Raw & 0xFFFFFF
+        : kDefaultGradientColor3;
+    List<int> gradientPositions = kDefaultGradientPositions;
+    final positionsRaw = json['positions'];
+    if (positionsRaw != null) {
+      if (positionsRaw is! List ||
+          positionsRaw.length != 3 ||
+          positionsRaw.any((v) => v is! int || v < 0 || v > 255)) {
+        throw const FormatException(
+          'Позиции градиента должны быть тремя числами 0..255',
+        );
+      }
+      gradientPositions = List<int>.unmodifiable(positionsRaw.cast<int>());
+    }
     final limitRaw = json['currentLimitMa'];
     final int currentLimitMa = limitRaw is num ? limitRaw.toInt() : 1800;
     if (currentLimitMa < 100 || currentLimitMa > 5000) {
@@ -398,6 +433,9 @@ class DeviceStatus {
       mode: require<String>('mode'),
       palette: require<String>('palette'),
       customColor: customColor,
+      gradientColor2: gradientColor2,
+      gradientColor3: gradientColor3,
+      gradientPositions: gradientPositions,
       currentLimitMa: currentLimitMa,
       powerLimited: json['powerLimited'] == true,
       speed: speed,
@@ -431,6 +469,9 @@ class DeviceStatus {
   final String mode;
   final String palette;
   final int customColor;
+  final int gradientColor2;
+  final int gradientColor3;
+  final List<int> gradientPositions;
   final int currentLimitMa;
   final bool powerLimited;
   final int speed;
@@ -459,6 +500,15 @@ class DeviceStatus {
   final String timezone;
   final int commandsCount;
 
+  /// Активная палитра для превью с учётом сплошного цвета и 2/3-градиентов.
+  PaletteDef get activePalette => paletteForStatus(
+    palette,
+    customColor,
+    color2: gradientColor2,
+    color3: gradientColor3,
+    positions: gradientPositions,
+  );
+
   DeviceStatus withCommandsCount(int count) {
     return DeviceStatus(
       device: device,
@@ -468,6 +518,9 @@ class DeviceStatus {
       mode: mode,
       palette: palette,
       customColor: customColor,
+      gradientColor2: gradientColor2,
+      gradientColor3: gradientColor3,
+      gradientPositions: gradientPositions,
       currentLimitMa: currentLimitMa,
       powerLimited: powerLimited,
       speed: speed,

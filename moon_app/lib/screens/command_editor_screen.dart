@@ -34,6 +34,9 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
   late String _modeDraft;
   late String _paletteDraft;
   late int _colorDraft;
+  late int _gradientColorDraft2;
+  late int _gradientColorDraft3;
+  late List<int> _positionsDraft;
   late double _brightnessDraft;
   late double _speedDraft;
   bool _saving = false;
@@ -41,6 +44,13 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
 
   MoonController get _controller => widget.controller;
   bool get _editing => widget.command != null;
+  PaletteDef get _draftPalette => paletteForStatus(
+    _paletteDraft,
+    _colorDraft,
+    color2: _gradientColorDraft2,
+    color3: _gradientColorDraft3,
+    positions: _positionsDraft,
+  );
 
   @override
   void initState() {
@@ -57,6 +67,9 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
     _modeDraft = _mode ?? status?.mode ?? 'breathe';
     _paletteDraft = _palette ?? status?.palette ?? 'amber';
     _colorDraft = command?.color ?? status?.customColor ?? kDefaultCustomColor;
+    _gradientColorDraft2 = status?.gradientColor2 ?? kDefaultGradientColor2;
+    _gradientColorDraft3 = status?.gradientColor3 ?? kDefaultGradientColor3;
+    _positionsDraft = status?.gradientPositions ?? kDefaultGradientPositions;
     _brightnessDraft = (_brightness ?? status?.brightness ?? 55)
         .clamp(1, 100)
         .toDouble();
@@ -390,10 +403,7 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                                 Icon(
                                   effect.icon,
                                   size: 18,
-                                  color: paletteForStatus(
-                                    _paletteDraft,
-                                    _colorDraft,
-                                  ).lightColor,
+                                  color: _draftPalette.lightColor,
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -460,6 +470,20 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                             for (final palette in [
                               ...kPalettes,
                               customPaletteForRgb(_colorDraft),
+                              customGradientPalette(
+                                id: kCustom2PaletteId,
+                                color1: _colorDraft,
+                                color2: _gradientColorDraft2,
+                                color3: _gradientColorDraft3,
+                                positions: _positionsDraft,
+                              ),
+                              customGradientPalette(
+                                id: kCustom3PaletteId,
+                                color1: _colorDraft,
+                                color2: _gradientColorDraft2,
+                                color3: _gradientColorDraft3,
+                                positions: _positionsDraft,
+                              ),
                             ])
                               DropdownMenuItem<String>(
                                 value: palette.id,
@@ -514,6 +538,45 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                           ),
                         ),
                         label: Text('Выбрать цвет ${colorToHex(_colorDraft)}'),
+                      ),
+                    ],
+                    if (_paletteDraft == kCustom2PaletteId ||
+                        _paletteDraft == kCustom3PaletteId) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        key: const Key('editor-gradient-info'),
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.accent.withValues(alpha: 0.16),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 58,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                gradient: paletteGradient(_draftPalette),
+                                border: Border.all(color: Colors.white24),
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            const Expanded(
+                              child: Text(
+                                'Команда включит сохранённый градиент. Цвета и расположение меняются в палитре на главном экране.',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 10.9,
+                                  height: 1.33,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ],

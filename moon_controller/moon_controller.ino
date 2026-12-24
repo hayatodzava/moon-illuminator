@@ -56,7 +56,7 @@ using moon::Rgb;
 namespace {
 
 const uint32_t STORAGE_MAGIC = 0x4D4F4F4EUL;  // "MOON"
-const uint16_t STORAGE_VERSION = 3;
+const uint16_t STORAGE_VERSION = 4;
 
 #pragma pack(push, 1)
 struct PersistedConfig {
@@ -104,12 +104,48 @@ struct PersistedConfigV1 {
   OldCommandV1 commands[moon::MAX_COMMANDS];
   uint32_t crc;
 };
+// Раскладка v0.3.0 (версия 3): LightState 12 байт, Command 16 байт.
+struct OldLightStateV3 {
+  uint8_t power;
+  uint8_t brightness;
+  uint8_t mode;
+  uint8_t palette;
+  uint8_t speed;
+  uint8_t reserved[3];
+  uint32_t customColor;
+};
+struct OldCommandV3 {
+  uint16_t id;
+  uint16_t minuteOfDay;
+  uint8_t changes;
+  uint8_t power;
+  uint8_t mode;
+  uint8_t brightness;
+  uint8_t palette;
+  uint8_t speed;
+  uint8_t reserved[2];
+  uint32_t customColor;
+};
+struct PersistedConfigV3 {
+  uint32_t magic;
+  uint16_t version;
+  char wifiSsid[33];
+  char wifiPassword[65];
+  OldLightStateV3 state;
+  uint16_t currentLimitMa;
+  uint8_t commandCount;
+  uint8_t reserved;
+  OldCommandV3 commands[moon::MAX_COMMANDS];
+  uint32_t crc;
+};
 #pragma pack(pop)
 
 static_assert(sizeof(PersistedConfig) <= cfg::EEPROM_BYTES,
               "EEPROM reserves too few bytes");
 static_assert(sizeof(PersistedConfigV1) <= cfg::EEPROM_BYTES,
               "old EEPROM layout must fit");
+static_assert(sizeof(PersistedConfigV3) == 508,
+              "v3 EEPROM layout must match v0.3.0");
 static_assert(cfg::LED_COUNT >= 1 && cfg::LED_COUNT <= 96,
               "LED_COUNT must be in 1..96");
 
@@ -296,12 +332,74 @@ void loadConfig() {
         PersistedConfig committed = migrated;
         if (writeCandidate(committed)) {
           config = committed;
-          Serial.printf("EEPROM: migrated v1 -> v3; Wi-Fi %s, commands %u (now daily)\n",
+          Serial.printf("EEPROM: migrated v1 -> v4; Wi-Fi %s, commands %u (now daily)\n",
                         config.wifiSsid[0] != '\0' ? "kept" : "empty",
                         config.commandCount);
         } else {
           config = migrated;
           Serial.println(F("EEPROM: v1 read OK but migration write failed; using in RAM"));
+        }
+        return;
+      }
+    }
+  }
+
+  // Миграция v3 (прошивка v0.3.0): сохраняем Wi‑Fi, свет, лимит и команды.
+  // «Свой цвет» становится сплошным, для новых градиентов — умолчания.
+  PersistedConfigV3 old3{};
+  EEPROM.get(0, old3);
+  if (old3.magic == STORAGE_MAGIC && old3.version == 3 &&
+      old3.commandCount <= moon::MAX_COMMANDS &&
+      hasTerminator(old3.wifiSsid, sizeof(old3.wifiSsid)) &&
+      hasTerminator(old3.wifiPassword, sizeof(old3.wifiPassword)) &&
+      !(old3.wifiSsid[0] == '\0' && old3.wifiPassword[0] != '\0') &&
+      old3.currentLimitMa >= cfg::CURRENT_LIMIT_MIN_MA &&
+      old3.currentLimitMa <= cfg::CURRENT_LIMIT_MAX_MA &&
+      old3.state.power <= 1 && old3.state.brightness >= 1 &&
+      old3.state.brightness <= 100 && old3.state.mode < moon::MODE_COUNT &&
+      old3.state.palette < moon::PALETTE_COUNT + 1 &&
+      old3.state.speed >= 1 && old3.state.speed <= 100 &&
+      old3.state.customColor <= moon::COLOR_MASK) {
+    const uint32_t oldCrc =
+        crc32(reinterpret_cast<const uint8_t*>(&old3),
+              offsetof(PersistedConfigV3, crc));
+    if (oldCrc == old3.crc) {
+      PersistedConfig migrated = makeDefaultConfig();
+      memcpy(migrated.wifiSsid, old3.wifiSsid, sizeof(migrated.wifiSsid));
+      memcpy(migrated.wifiPassword, old3.wifiPassword,
+             sizeof(migrated.wifiPassword));
+      migrated.state.power = old3.state.power;
+      migrated.state.brightness = old3.state.brightness;
+      migrated.state.mode = old3.state.mode;
+      migrated.state.palette = old3.state.palette;
+      migrated.state.speed = old3.state.speed;
+      migrated.state.customColor = old3.state.customColor;
+      migrated.currentLimitMa = old3.currentLimitMa;
+      migrated.commandCount = old3.commandCount;
+      for (uint8_t i = 0; i < old3.commandCount; ++i) {
+        const OldCommandV3& src = old3.commands[i];
+        Command dst{};
+        dst.id = src.id;
+        dst.minuteOfDay = src.minuteOfDay;
+        dst.changes = src.changes;
+        dst.power = src.power;
+        dst.mode = src.mode;
+        dst.brightness = src.brightness;
+        dst.palette = src.palette;
+        dst.speed = src.speed;
+        dst.customColor = src.customColor;
+        migrated.commands[i] = dst;
+      }
+      if (hasValidContents(migrated)) {
+        PersistedConfig committed = migrated;
+        if (writeCandidate(committed)) {
+          config = committed;
+          Serial.printf("EEPROM: migrated v3 -> v4; Wi-Fi %s, commands %u kept\n",
+                        config.wifiSsid[0] != '\0' ? "kept" : "empty",
+                        config.commandCount);
+        } else {
+          config = migrated;
+          Serial.println(F("EEPROM: v3 read OK but migration write failed; using in RAM"));
         }
         return;
       }
@@ -579,6 +677,17 @@ void serviceLeds(uint32_t now) {
   if (config.state.palette == moon::PALETTE_CUSTOM_INDEX) {
     customPalette = moon::makeCustomPalette(config.state.customColor);
     palette = &customPalette;
+  } else if (config.state.palette == moon::PALETTE_CUSTOM2_INDEX) {
+    customPalette = moon::makeCustom2Palette(
+        config.state.customColor, config.state.gradientColor2,
+        config.state.gradientPositions[0], config.state.gradientPositions[1]);
+    palette = &customPalette;
+  } else if (config.state.palette == moon::PALETTE_CUSTOM3_INDEX) {
+    customPalette = moon::makeCustom3Palette(
+        config.state.customColor, config.state.gradientColor2,
+        config.state.gradientColor3, config.state.gradientPositions[0],
+        config.state.gradientPositions[1], config.state.gradientPositions[2]);
+    palette = &customPalette;
   } else {
     palette = &moon::PALETTES[config.state.palette];
   }
@@ -790,7 +899,13 @@ void sendState() {
   doc["brightness"] = config.state.brightness;
   doc["mode"] = modeName(config.state.mode);
   doc["palette"] = paletteName(config.state.palette);
-  doc["color"] = config.state.customColor;
+  doc["color"] = static_cast<uint32_t>(config.state.customColor);
+  doc["color2"] = static_cast<uint32_t>(config.state.gradientColor2);
+  doc["color3"] = static_cast<uint32_t>(config.state.gradientColor3);
+  JsonArray positions = doc["positions"].to<JsonArray>();
+  for (uint8_t i = 0; i < 3; ++i) {
+    positions.add(config.state.gradientPositions[i]);
+  }
   doc["speed"] = config.state.speed;
   doc["currentLimitMa"] = config.currentLimitMa;
   doc["powerLimited"] = FastLED.isPowerLimited();
@@ -881,6 +996,9 @@ void handlePutState() {
   uint8_t fields = 0;
   bool paletteSpecified = false;
   bool colorSpecified = false;
+  bool color2Specified = false;
+  bool color3Specified = false;
+  bool positionsSpecified = false;
 
   if (!object["power"].isNull()) {
     if (!object["power"].is<bool>()) {
@@ -944,13 +1062,90 @@ void handlePutState() {
     colorSpecified = true;
     ++fields;
   }
+  if (!object["color2"].isNull()) {
+    if (!object["color2"].is<int>()) {
+      sendError(400, "invalid_color2");
+      return;
+    }
+    const int value = object["color2"].as<int>();
+    if (value < 0 || static_cast<uint32_t>(value) > moon::COLOR_MASK) {
+      sendError(400, "color2_out_of_range");
+      return;
+    }
+    next.gradientColor2 = static_cast<uint32_t>(value);
+    color2Specified = true;
+    ++fields;
+  }
+  if (!object["color3"].isNull()) {
+    if (!object["color3"].is<int>()) {
+      sendError(400, "invalid_color3");
+      return;
+    }
+    const int value = object["color3"].as<int>();
+    if (value < 0 || static_cast<uint32_t>(value) > moon::COLOR_MASK) {
+      sendError(400, "color3_out_of_range");
+      return;
+    }
+    next.gradientColor3 = static_cast<uint32_t>(value);
+    color3Specified = true;
+    ++fields;
+  }
+  if (!object["positions"].isNull()) {
+    if (!object["positions"].is<JsonArrayConst>()) {
+      sendError(400, "invalid_positions");
+      return;
+    }
+    JsonArrayConst array = object["positions"].as<JsonArrayConst>();
+    if (array.size() != 3) {
+      sendError(400, "invalid_positions");
+      return;
+    }
+    for (uint8_t i = 0; i < 3; ++i) {
+      if (!array[i].is<int>()) {
+        sendError(400, "invalid_positions");
+        return;
+      }
+      const int value = array[i].as<int>();
+      if (value < 0 || value > 255) {
+        sendError(400, "positions_out_of_range");
+        return;
+      }
+      next.gradientPositions[i] = static_cast<uint8_t>(value);
+    }
+    positionsSpecified = true;
+    ++fields;
+  }
+  // Один color без palette, как и раньше, включает сплошной "custom".
+  // Наличие color2/color3 без palette включает соответствующий градиент.
+  if (!paletteSpecified && (color2Specified || color3Specified)) {
+    next.palette = color3Specified ? moon::PALETTE_CUSTOM3_INDEX
+                                   : moon::PALETTE_CUSTOM2_INDEX;
+    paletteSpecified = true;
+  }
   if (colorSpecified) {
-    if (paletteSpecified && next.palette != moon::PALETTE_CUSTOM_INDEX) {
+    if (!paletteSpecified) {
+      next.palette = moon::PALETTE_CUSTOM_INDEX;
+      paletteSpecified = true;
+    } else if (next.palette < moon::PALETTE_CUSTOM_INDEX) {
       sendError(400, "color_requires_custom_palette");
       return;
     }
-    // Удобство для клиентов: один color без palette сразу включает "custom".
-    next.palette = moon::PALETTE_CUSTOM_INDEX;
+  }
+  if (color2Specified &&
+      next.palette != moon::PALETTE_CUSTOM2_INDEX &&
+      next.palette != moon::PALETTE_CUSTOM3_INDEX) {
+    sendError(400, "color2_requires_gradient_palette");
+    return;
+  }
+  if (color3Specified && next.palette != moon::PALETTE_CUSTOM3_INDEX) {
+    sendError(400, "color3_requires_custom3_palette");
+    return;
+  }
+  if (positionsSpecified &&
+      next.palette != moon::PALETTE_CUSTOM2_INDEX &&
+      next.palette != moon::PALETTE_CUSTOM3_INDEX) {
+    sendError(400, "positions_require_gradient_palette");
+    return;
   }
   if (!object["speed"].isNull()) {
     if (!object["speed"].is<int>()) {
@@ -984,6 +1179,10 @@ void handlePutState() {
   }
   if (fields == 0) {
     sendError(400, "no_supported_fields");
+    return;
+  }
+  if (!moon::isValidGradientPositions(next.palette, next.gradientPositions)) {
+    sendError(400, "duplicate_gradient_positions");
     return;
   }
   if (!moon::isValidState(next)) {
@@ -1027,7 +1226,7 @@ void addCommandToArray(JsonArray array, const Command& command) {
   if (command.changes & moon::CHANGE_PALETTE) {
     item["palette"] = paletteName(command.palette);
     if (command.palette == moon::PALETTE_CUSTOM_INDEX) {
-      item["color"] = command.customColor;
+      item["color"] = static_cast<uint32_t>(command.customColor);
     }
   }
   if (command.changes & moon::CHANGE_SPEED) item["speed"] = command.speed;

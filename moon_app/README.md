@@ -1,29 +1,29 @@
-# Приложение «Луна» v0.3.0 (Flutter, Android)
+# Приложение «Луна» v0.4.0 (Flutter, Android)
 
 Пульт для светильника «Луна»: питание и яркость, **лимит потребления мА**,
-16 анимаций, 14 встроенных палитр и **свой цвет из колор‑пикера**, скорость,
+16 анимаций, 14 встроенных палитр, **сплошной свой цвет**, **свой двойной и тройной градиент** с выбором цветов и их расположения, скорость,
 температура в комнате, **ежедневное расписание на 24 часа** с компактной
 шкалой, **забывание Wi‑Fi**, **обновления из GitHub** и надёжный **поиск ламп
 в локальной сети**. Работает по HTTP API прошивки
 [`../moon_controller/`](../moon_controller/README.md).
 
-| Главный экран | Свой цвет | Расписание | Обновления |
+| Главный экран | Свой цвет | Свой двойной градиент | Расписание |
 |---|---|---|---|
-| ![Главный](../docs/screenshots/home.png) | ![Колор-пикер](../docs/screenshots/color_picker.png) | ![Расписание](../docs/screenshots/schedule.png) | ![Обновления](../docs/screenshots/updates.png) |
+| ![Главный](../docs/screenshots/home.png) | ![Колор-пикер](../docs/screenshots/color_picker.png) | ![Редактор градиента](../docs/screenshots/gradient_editor.png) | ![Расписание](../docs/screenshots/schedule.png) |
 
 Скриншоты — golden‑рендеры Flutter‑тестов (не снимки с физического телефона).
 
 ## Установка и сборка
 
-APK v0.3.0: `dist/moon-app-0.3.0.apk`, **55 409 367 байт**, SHA‑256
-`6ee75bbe11ce2a73744c80fa8831edc6c2ad044c4910c4e7397eae1acd6cf3f4`.
-Package `ru.moonlamp.moon_app`, versionName 0.3.0, versionCode 3, minSdk 24,
+APK v0.4.0: `dist/moon-app-0.4.0.apk`, **55 458 683 байта**, SHA‑256
+`2cba6ce9e7aaaf5fa3d5606c35437a0449a58332a487dd6110fc0ee305d2893e`.
+Package `ru.moonlamp.moon_app`, versionName 0.4.0, versionCode 4, minSdk 24,
 targetSdk 36, подпись v2 действительна (Android Debug key). Для пользователей
 файл публикуется в
 [GitHub Releases](https://github.com/hayatodzava/moon-illuminator/releases/latest).
 
-Установите APK v0.3.0 поверх v0.2.0 (та же подпись) вручную. Дальше приложение
-само проверяет GitHub и предлагает скачать новый APK. Прошивка v0.3.0 ставится
+Установите APK v0.4.0 поверх v0.3.0 (та же подпись) вручную. Дальше приложение
+само проверяет GitHub и предлагает скачать новый APK. Прошивка v0.4.0 ставится
 из экрана «Обновления» на лампу с OTA (v0.2.0+); первая v0.2.0 при старом
 v0.1.0 — по USB. Смена keystore потребует переустановки.
 
@@ -61,14 +61,24 @@ flutter build apk --release
   предупреждение `powerLimited`), иллюстрация луны по активной палитре/цвету,
   чипы комнатной температуры и Wi‑Fi, инструкция первичной настройки. Если
   найдено несколько ламп — кликабельные карточки выбора прямо на главном.
-- **Свой цвет.** Карточка «Свой цвет» в конце ряда палитр открывает
-  `MoonColorPickerDialog`: поле насыщенность/яркость, полоса оттенка, HEX‑поле,
-  10 пресетов, предпросмотр и кнопки «Отмена/Выбрать цвет». Выбор отправляет
-  `PUT /api/state {"palette":"custom","color":0xRRGGBB}`. В приложении и
-  прошивке одинаковая формула `customPaletteForRgb`/`makeCustomPalette`:
-  тёмный ×0.16, средний ×0.52, выбранный, светлый блик (0.32 к белому); для
-  чёрного — четыре чёрные остановки. Превью луны/плиток/палитр и команды
-  расписания используют этот цвет; палитра зациклена в прошивке без шва.
+- **Свой цвет — сплошной.** Карточка «Свой цвет» открывает
+  `MoonColorPickerDialog` (насыщенность/яркость, оттенок, HEX, 10 пресетов).
+  Выбор отправляет `PUT /api/state {"palette":"custom","color":0xRRGGBB}`.
+  `customPaletteForRgb()`/`makeCustomPalette()` возвращают **один цвет**:
+  никаких тёмных/светлых остановок и градиента. В «Ровном свете» все LED
+  имеют ровно выбранный RGB; другие режимы модулируют только яркость/искры.
+- **Свой двойной и тройной градиент.** В конце ряда палитр ещё две карточки:
+  «Свой двойной градиент» (`custom2`) и «Свой тройной градиент» (`custom3`).
+  `GradientEditorDialog` показывает мини‑кольцо и полосу с метками, строки
+  цветов (нажатие открывает тот же HSV‑пикер; можно менять каждый цвет) и
+  ползунки **места 0…255** (подпись в градусах 0°…359°). Кнопка «Равномерно»:
+  0°/180° для двух, 0°/120°/240° для трёх. Одинаковые позиции запрещены с
+  понятной ошибкой. `setCustomGradient()` шлёт `palette`, `color`, `color2`,
+  `color3` (для тройного), `positions` из трёх чисел; двойной использует
+  первые две позиции. `samplePaletteDef` — точная копия `samplePalette()`:
+  сортировка опорных точек по позиции, smoothstep между соседями и плавное
+  замыкание последнего цвета в первый; `paletteGradient` строит 33 сэмпла для
+  превью карточек. `MoonVisual` также рисует кольцо по этой функции.
 - **Лимит тока.** `currentLimitMa` и `powerLimited` из статуса; `setCurrentLimit`
   шлёт только `currentLimitMa`, не меняя свет. Слайдер имеет доступные
   Semantics через стандартный `Slider`; при активном ограничителе подпись
@@ -93,7 +103,9 @@ flutter build apk --release
   сохранения карточка с точным временем остаётся в пятиминутном интервале.
   Для новой команды из шага 20:00 черновик открыт на 20:00. Доступны питание,
   яркость, режим, цвет/палитра (14 встроенных + «Свой цвет» с пикером и
-  HEX‑кнопкой), скорость; по умолчанию все «Не изменять». Пустую команду
+  HEX‑кнопкой), «Свой двойной градиент»/«Свой тройной градиент» (команда
+  включает уже сохранённые в лампе цвета и позиции; в редакторе показывается
+  превью и подсказка, отдельных ползунков там нет), скорость; по умолчанию все «Не изменять». Пустую команду
   сохранить нельзя. Удаление с подтверждением. Список целиком уходит в
   `PUT /api/schedule`, до 24 команд. Сообщения об ошибках валидации/сети
   по‑русски.
@@ -124,10 +136,10 @@ flutter build apk --release
 | Файл | Назначение |
 |---|---|
 | `main.dart` | `MoonApp`: тема, русская локаль, `MoonController`, `UpdateManager`, авто‑проверка обновлений. |
-| `app_info.dart` | `kAppVersion='0.3.0'`, `kAppBuild=3`, репозиторий, `compareVersions`. |
+| `app_info.dart` | `kAppVersion='0.4.0'`, `kAppBuild=4`, репозиторий, `compareVersions`. |
 | `app_theme.dart` | Тёмная Material 3 тема, палитра, `NightBackground`. |
-| `moon_catalog.dart` | 16 эффектов, 14 встроенных палитр, `customPaletteForRgb`, `paletteForStatus`, `colorToHex`. |
-| `models.dart` | `DeviceStatus` (`customColor`, `currentLimitMa`, `powerLimited`), `ScheduleCommand` (без дней, с `color`), `LightPatch`, бакеты `scheduleStep*`, `formatScheduleStepRange`. |
+| `moon_catalog.dart` | 16 эффектов, 14 встроенных палитр, `customPaletteForRgb` (1 цвет), `customGradientPalette` (2/3 цвета + позиции), `samplePaletteDef`, `paletteForStatus`, `activePalette`. |
+| `models.dart` | `DeviceStatus` (`customColor`, `gradientColor2`, `gradientColor3`, `gradientPositions`, лимит), `LightPatch` (`color2`, `color3`, `positions`), `ScheduleCommand`, бакеты `scheduleStep*`. |
 | `moon_api.dart` | HTTP: `/api/status`, `/api/state`, `/api/schedule`, `/api/wifi/forget`, multipart `/api/update`, перевод ошибок и старых 404. |
 | `controller.dart` | Подключение/поиск, опрос, очередь изменений, расписание, `setCustomColor`, `setCurrentLimit`, `forgetWifi`, `installFirmware`. |
 | `discovery.dart` | `UdpDiscoveryService`, `LanScanDiscoveryService` (HTTP‑скан, `ScanTarget`, `defaultLanScanTargets`), `CompositeDiscoveryService`. |
@@ -139,26 +151,29 @@ flutter build apk --release
 | `screens/command_editor_screen.dart` | Время, питание, яркость, режим, палитра/свой цвет, скорость, удаление; без дней недели. |
 | `screens/updates_screen.dart` | Карточки приложения и прошивки, версии, скачивание/загрузка, предупреждения. |
 | `widgets/color_picker_dialog.dart` | HSV‑колор‑пикер: квадрат насыщенности/яркости, оттенок, HEX, пресеты, предпросмотр. |
+| `widgets/gradient_editor_dialog.dart` | Редактор «Свой двойной/тройной градиент»: выбор цветов, ползунки позиций 0..255, «Равномерно», мини‑кольцо/полоса, валидация совпадений. |
 | `widgets/moon_visual.dart` | `CustomPainter` луны, свечения и кольца LED с учётом custom‑цвета. |
 
 ## Тесты и проверка
 
 Последняя проверка 24.12.2026: `flutter analyze` — **0 замечаний**,
-`flutter test` — **101 тест прошёл**, **5 golden‑сценариев, 8 PNG** в
-`test/goldens/`. APK release собран, **55 409 367 байт**, SHA‑256
-`6ee75bbe11ce2a73744c80fa8831edc6c2ad044c4910c4e7397eae1acd6cf3f4`,
-versionCode 3/versionName 0.3.0, v2‑подпись действительна. На Android‑устройстве
+`flutter test` — **111 тестов прошло**, **6 golden‑сценариев, 9 PNG** в
+`test/goldens/`. APK release собран, **55 458 683 байта**, SHA‑256
+`2cba6ce9e7aaaf5fa3d5606c35437a0449a58332a487dd6110fc0ee305d2893e`,
+versionCode 4/versionName 0.4.0, v2‑подпись действительна. На Android‑устройстве
 или эмуляторе приложение не запускалось — только тесты и сборка.
 
-- `models_test.dart` — каталог/custom палитра, бакеты 5 минут (20:01→20:00–20:04,
-  23:55–23:59), `ScheduleCommand` без дней с custom‑цветом, `LightPatch`,
-  `DeviceStatus` v0.3 и совместимость без новых полей, `DeviceEndpoint`,
+- `models_test.dart` — сплошной custom (один цвет, без блика), двойной/тройной
+  градиент (порядок, позиции, smoothstep, замыкание), бакеты 5 минут,
+  `ScheduleCommand`, `LightPatch` с color2/color3/positions, `DeviceStatus`
+  v0.4/совместимость, `DeviceEndpoint`,
   `DiscoveredDevice`.
 - `moon_api_test.dart` — HTTP‑контракт, multipart OTA, забывание Wi‑Fi,
   `currentLimitMa`/`color`, текст ошибок/старых 404.
 - `controller_test.dart` — подключение, очередь, расписание, `forgetWifi`,
-  `installFirmware`; `controller_v03_test.dart` — `setCustomColor`,
-  `setCurrentLimit`, границы, выбор одной из нескольких найденных ламп.
+  `installFirmware`; `controller_v03_test.dart` — сплошной цвет, лимит тока,
+  выбор лампы; `controller_v04_test.dart` — `setCustomGradient` для 2/3
+  цветов, позиций и локальная валидация.
 - `discovery_test.dart` — HTTP‑скан /24 и `moonlamp.local` через MockClient,
   фильтр `"device":"moonlamp"`, неудачи/таймауты, объединение с UDP без дублей.
 - `updater_test.dart` — версии, GitHub‑релиз/`firmware.json`, 404/403, защита от
@@ -169,8 +184,9 @@ versionCode 3/versionName 0.3.0, v2‑подпись действительна.
 - `v03_widget_test.dart` — колор‑пикер (пресет, HEX, оттенок, применение), слайдер
   лимита, выбор из нескольких найденных, бакеты 20:00–20:04/20:05–20:09 и
   последний 23:55–23:59, создание команды на 20:01, custom‑цвет в редакторе.
-- `golden_test.dart` — 5 сценариев, 8 PNG: главный, эффекты, палитры,
-  колор‑пикер, расписание, редактор по умолчанию/с параметрами, обновления.
+- `golden_test.dart` — 6 сценариев, 9 PNG: главный, эффекты, палитры с тремя
+  своими карточками, колор‑пикер, редактор двойного градиента, расписание,
+  редактор по умолчанию/с параметрами, обновления.
   Обновление эталонов: `flutter test test/golden_test.dart --update-goldens`.
 
 В widget‑тестах `test/support/test_fonts.dart` загружает Roboto (`MoonSans`)
@@ -180,7 +196,7 @@ versionCode 3/versionName 0.3.0, v2‑подпись действительна.
 используют `FakeUpdateFeed`/`MockClient`, файловые операции обёрнуты в
 `tester.runAsync`, `UpdateManager.clock` фиксирует время для golden.
 
-## Ограничения v0.3.0
+## Ограничения v0.4.0
 
 - Только Android (папка `android/`, без iOS/web/desktop).
 - Самообновление APK открывает ссылку в браузере, а не устанавливает внутри
@@ -193,12 +209,14 @@ versionCode 3/versionName 0.3.0, v2‑подпись действительна.
 - Одновременно активно одно подключение; при нескольких найденных лампах
   пользователь выбирает одну. История/переключение между ними без повторного
   поиска не реализованы.
-- В `DeviceStatus` для совместимости с прошивкой v0.2.0 отсутствующие `color`/
-  `currentLimitMa`/`powerLimited` получают значения по умолчанию
-  `#FFB86B`/1800/false; чтобы реально менять свой цвет и лимит тока, нужна
-  прошивка v0.3.0.
+- В `DeviceStatus` для совместимости со старой прошивкой отсутствующие поля
+  получают умолчания (`#FFB86B`, синий, розовый, позиции [0,128,192], лимит
+  1800). Цвета/градиенты/лимит реально меняются только с прошивкой v0.4.0.
+- В команде расписания `custom2/custom3` не хранят копию цветов/позиций: при
+  срабатывании используется текущий сохранённый градиент в лампе. Снимок
+  цвета поддерживается только для сплошного `custom`.
 - Часовой пояс света задаётся прошивкой; отдельной настройки часового пояса
   в приложении нет.
-- На реальном ESP8266/телефоне/роутере v0.3.0 не проверялась: только
+- На реальном ESP8266/телефоне/роутере v0.4.0 не проверялась: только
   автоматические тесты, MockClient, сборка APK и прошивки. Подпись Android
   Debug key.

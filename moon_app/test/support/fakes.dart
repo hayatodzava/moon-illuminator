@@ -6,17 +6,21 @@ import 'package:moon_app/device_store.dart';
 import 'package:moon_app/discovery.dart';
 import 'package:moon_app/models.dart';
 import 'package:moon_app/moon_api.dart';
+import 'package:moon_app/moon_catalog.dart';
 import 'package:moon_app/updater.dart';
 
 const DeviceEndpoint kTestEndpoint = DeviceEndpoint('192.168.1.42');
 
 DeviceStatus makeStatus({
-  String version = '0.3.0',
+  String version = '0.4.0',
   bool power = true,
   int brightness = 60,
   String mode = 'breathe',
   String palette = 'amber',
   int customColor = 0xFFB86B,
+  int gradientColor2 = 0x4D8DFF,
+  int gradientColor3 = 0xFF4D8A,
+  List<int> gradientPositions = const [0, 128, 192],
   int currentLimitMa = 1800,
   bool powerLimited = false,
   int speed = 50,
@@ -50,6 +54,9 @@ DeviceStatus makeStatus({
     mode: mode,
     palette: palette,
     customColor: customColor,
+    gradientColor2: gradientColor2,
+    gradientColor3: gradientColor3,
+    gradientPositions: gradientPositions,
     currentLimitMa: currentLimitMa,
     powerLimited: powerLimited,
     speed: speed,
@@ -79,12 +86,15 @@ DeviceStatus makeStatus({
 Map<String, dynamic> statusJson() {
   return {
     'device': 'moonlamp',
-    'version': '0.3.0',
+    'version': '0.4.0',
     'power': true,
     'brightness': 60,
     'mode': 'breathe',
     'palette': 'amber',
     'color': 16758891,
+    'color2': 0x4D8DFF,
+    'color3': 0xFF4D8A,
+    'positions': [0, 128, 192],
     'currentLimitMa': 1800,
     'powerLimited': false,
     'speed': 50,
@@ -120,6 +130,9 @@ DeviceStatus cloneStatus(
   String? mode,
   String? palette,
   int? customColor,
+  int? gradientColor2,
+  int? gradientColor3,
+  List<int>? gradientPositions,
   int? currentLimitMa,
   bool? powerLimited,
   int? speed,
@@ -140,6 +153,9 @@ DeviceStatus cloneStatus(
     mode: mode ?? s.mode,
     palette: palette ?? s.palette,
     customColor: customColor ?? s.customColor,
+    gradientColor2: gradientColor2 ?? s.gradientColor2,
+    gradientColor3: gradientColor3 ?? s.gradientColor3,
+    gradientPositions: gradientPositions ?? s.gradientPositions,
     currentLimitMa: currentLimitMa ?? s.currentLimitMa,
     powerLimited: powerLimited ?? s.powerLimited,
     speed: speed ?? s.speed,
@@ -224,9 +240,18 @@ class FakeMoonApi implements MoonApiClient {
     final newMode = patch.mode ?? status.mode;
     final newPalette = patch.palette ?? status.palette;
     final newCustomColor = patch.color ?? status.customColor;
+    final newGradientColor2 = patch.color2 ?? status.gradientColor2;
+    final newGradientColor3 = patch.color3 ?? status.gradientColor3;
+    final newGradientPositions = patch.positions ?? status.gradientPositions;
     final newCurrentLimit = patch.currentLimitMa ?? status.currentLimitMa;
-    final effectivePalette = patch.color != null && patch.palette == null
-        ? 'custom'
+    final effectivePalette = patch.palette != null
+        ? patch.palette!
+        : patch.color3 != null
+        ? kCustom3PaletteId
+        : patch.color2 != null
+        ? kCustom2PaletteId
+        : patch.color != null
+        ? kCustomPaletteId
         : newPalette;
     final newSpeed = patch.speed ?? status.speed;
     final effective = (newBrightness * status.thermalLimitPercent + 50) ~/ 100;
@@ -237,6 +262,9 @@ class FakeMoonApi implements MoonApiClient {
       mode: newMode,
       palette: effectivePalette,
       customColor: newCustomColor,
+      gradientColor2: newGradientColor2,
+      gradientColor3: newGradientColor3,
+      gradientPositions: newGradientPositions,
       currentLimitMa: newCurrentLimit,
       speed: newSpeed,
       effectiveBrightness: effective,
@@ -398,8 +426,8 @@ class FakeUpdateFeed implements UpdateFeed {
 }
 
 UpdateCatalog makeUpdateCatalog({
-  String appVersion = '0.4.0',
-  String firmwareVersion = '0.3.0',
+  String appVersion = '0.5.0',
+  String firmwareVersion = '0.4.0',
   required Uint8List firmware,
 }) {
   return UpdateCatalog(

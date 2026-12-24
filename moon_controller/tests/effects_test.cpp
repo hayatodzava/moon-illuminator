@@ -76,28 +76,103 @@ int main() {
     CHECK(abs(static_cast<int>(nearEnd.b) - first.b) <= 2);
   }
   CHECK(paletteIndex("custom") == PALETTE_CUSTOM_INDEX);
-  CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 1);
+  CHECK(paletteIndex("custom2") == PALETTE_CUSTOM2_INDEX);
+  CHECK(paletteIndex("custom3") == PALETTE_CUSTOM3_INDEX);
+  CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 3);
 
-  // Пользовательская палитра из произвольного цвета.
+  // Пользовательская палитра «Свой цвет» — ровно один сплошной цвет.
   const Palette custom = makeCustomPalette(0x3366CC);
-  CHECK(custom.stopCount == 4);
-  CHECK(custom.stops[2].r == 0x33 && custom.stops[2].g == 0x66 &&
-        custom.stops[2].b == 0xCC);
-  CHECK(custom.stops[0].r < custom.stops[1].r &&
-        custom.stops[1].r < custom.stops[2].r);
-  CHECK(custom.stops[3].r > custom.stops[2].r);
+  CHECK(custom.stopCount == 1);
+  CHECK(custom.positioned == 0);
+  CHECK(custom.stops[0].r == 0x33 && custom.stops[0].g == 0x66 &&
+        custom.stops[0].b == 0xCC);
+  const float customPositions[] = {0.0f, 0.13f, 0.5f, 0.9999f, 1.0f};
+  for (float pos : customPositions) {
+    const Rgb sampled = samplePalette(custom, pos);
+    CHECK(sampled.r == 0x33 && sampled.g == 0x66 && sampled.b == 0xCC);
+  }
   const Palette black = makeCustomPalette(0x000000);
-  CHECK(allBlack(&black.stops[0], 4) == true);
+  CHECK(allBlack(&black.stops[0], 1) == true);
+  EffectRenderer solidRenderer;
+  Rgb solidFrame[30];
+  solidRenderer.render(MODE_SOLID, custom, 30, 0, 50, solidFrame);
+  for (uint8_t i = 0; i < 30; ++i) {
+    CHECK(solidFrame[i].r == 0x33 && solidFrame[i].g == 0x66 &&
+          solidFrame[i].b == 0xCC);
+  }
+
+  // Двойной градиент: цвета и их позиции вокруг кольца (0..255).
+  const Palette twoColor = makeCustom2Palette(0xFF0000, 0x0000FF, 0, 128);
+  CHECK(twoColor.stopCount == 2 && twoColor.positioned == 1);
+  CHECK(twoColor.positions[0] == 0 && twoColor.positions[1] == 128);
+  Rgb sample = samplePalette(twoColor, 0.0f);
+  CHECK(sample.r == 255 && sample.g == 0 && sample.b == 0);
+  sample = samplePalette(twoColor, 128.0f / 256.0f);
+  CHECK(sample.r == 0 && sample.g == 0 && sample.b == 255);
+  sample = samplePalette(twoColor, 0.25f);  // x=64: ровно середина red→blue
+  CHECK(sample.r == 128 && sample.g == 0 && sample.b == 128);
+  sample = samplePalette(twoColor, 0.75f);  // x=192: середина blue→red
+  CHECK(sample.r == 128 && sample.g == 0 && sample.b == 128);
+  sample = samplePalette(twoColor, 0.9999f);
+  CHECK(sample.r >= 253 && sample.b <= 2);
+
+  // Цвета можно передавать в любом порядке — опорные точки сортируются.
+  const Palette reversed =
+      makeCustom2Palette(0x00FF00, 0xFF0000, 200, 20);
+  CHECK(reversed.positions[0] == 20 && reversed.positions[1] == 200);
+  CHECK(reversed.stops[0].r == 255 && reversed.stops[1].g == 255);
+  sample = samplePalette(reversed, 20.0f / 256.0f);
+  CHECK(sample.r == 255 && sample.g == 0);
+  sample = samplePalette(reversed, 200.0f / 256.0f);
+  CHECK(sample.g == 255 && sample.r == 0);
+
+  // Тройной градиент: три цвета в произвольных точках кольца.
+  const Palette threeColor = makeCustom3Palette(
+      0xFF0000, 0x00FF00, 0x0000FF, 20, 100, 180);
+  CHECK(threeColor.stopCount == 3 && threeColor.positioned == 1);
+  CHECK(threeColor.positions[0] == 20 && threeColor.positions[1] == 100 &&
+        threeColor.positions[2] == 180);
+  sample = samplePalette(threeColor, 20.0f / 256.0f);
+  CHECK(sample.r == 255 && sample.g == 0 && sample.b == 0);
+  sample = samplePalette(threeColor, 100.0f / 256.0f);
+  CHECK(sample.r == 0 && sample.g == 255 && sample.b == 0);
+  sample = samplePalette(threeColor, 180.0f / 256.0f);
+  CHECK(sample.r == 0 && sample.g == 0 && sample.b == 255);
+  sample = samplePalette(threeColor, 60.0f / 256.0f);  // red→green середина
+  CHECK(sample.r == 128 && sample.g == 128 && sample.b == 0);
+  sample = samplePalette(threeColor, 140.0f / 256.0f);  // green→blue середина
+  CHECK(sample.r == 0 && sample.g == 128 && sample.b == 128);
+  // Замыкание blue(180)→red(20): в x=220 цвет между синим и красным.
+  sample = samplePalette(threeColor, 220.0f / 256.0f);
+  CHECK(sample.g == 0 && sample.r > 0 && sample.b > 0);
+  const Rgb nearOne = samplePalette(threeColor, 0.9999f);
+  sample = samplePalette(threeColor, 0.0f);
+  CHECK(abs(static_cast<int>(nearOne.r) - sample.r) <= 3);
+  CHECK(abs(static_cast<int>(nearOne.g) - sample.g) <= 3);
+  CHECK(abs(static_cast<int>(nearOne.b) - sample.b) <= 3);
+  // Тройной градиент с переставленными цветами также сортируется.
+  const Palette threeUnsorted = makeCustom3Palette(
+      0x0000FF, 0xFF0000, 0x00FF00, 180, 20, 100);
+  CHECK(threeUnsorted.stops[0].r == 255 &&
+        threeUnsorted.stops[1].g == 255 &&
+        threeUnsorted.stops[2].b == 255);
+  CHECK(threeUnsorted.positions[0] == 20 && threeUnsorted.positions[1] == 100 &&
+        threeUnsorted.positions[2] == 180);
+
   Rgb customFrame[30];
   const uint32_t customTimes[] = {0U, 750U, 5000U, 77777U};
-  for (uint8_t m = 0; m < MODE_COUNT; ++m) {
-    EffectRenderer customRenderer;
-    bool lit = false;
-    for (uint32_t timeMs : customTimes) {
-      customRenderer.render(m, custom, 30, timeMs, 50, customFrame);
-      if (!allBlack(customFrame, 30)) lit = true;
+  const Palette customPalettes[] = {custom, twoColor, threeColor};
+  for (const Palette& paletteUnderTest : customPalettes) {
+    for (uint8_t m = 0; m < MODE_COUNT; ++m) {
+      EffectRenderer customRenderer;
+      bool lit = false;
+      for (uint32_t timeMs : customTimes) {
+        customRenderer.render(m, paletteUnderTest, 30, timeMs, 50,
+                              customFrame);
+        if (!allBlack(customFrame, 30)) lit = true;
+      }
+      CHECK(lit);
     }
-    CHECK(lit);
   }
 
   // Шов кольца на «Ровном свете» не должен быть заметнее соседних переходов
@@ -109,9 +184,10 @@ int main() {
   };
   Rgb ring[82];
   EffectRenderer ringRenderer;
-  for (uint8_t p = 0; p <= PALETTE_COUNT; ++p) {
+  const Palette gradientPalettes[] = {custom, twoColor, threeColor};
+  for (uint8_t p = 0; p <= PALETTE_COUNT + 2; ++p) {
     const Palette& palette =
-        p == PALETTE_COUNT ? custom : PALETTES[p];
+        p < PALETTE_COUNT ? PALETTES[p] : gradientPalettes[p - PALETTE_COUNT];
     ringRenderer.render(MODE_SOLID, palette, 82, 1234, 50, ring);
     int maxNeighbor = 0;
     for (int i = 0; i < 81; ++i) {

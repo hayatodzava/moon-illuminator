@@ -1,17 +1,17 @@
-# Прошивка «Луна» v0.3.0 для ESP8266 D1 mini Pro
+# Прошивка «Луна» v0.4.0 для ESP8266 D1 mini Pro
 
 Управляет 82 WS2812B в замкнутом кольце на D5, читает комнатный DS18B20 на
 D7, поднимает Wi‑Fi‑портал, принимает HTTP API, обновляется по Wi‑Fi и хранит
-настройки в EEPROM. Версия для OTA: **`0.3.0`**.
+настройки в EEPROM. Версия для OTA: **`0.4.0`**.
 
 ## Файлы
 
 | Файл | Назначение |
 |---|---|
 | `moon_controller.ino` | Прошивка: Wi‑Fi, HTTP, OTA, расписание, EEPROM, вывод LED. |
-| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.3.0"`, границы лимита тока, имя/пароль точки, тайминги. |
-| `catalog.h` | ID 16 эффектов и палитр; `PALETTE_IDS` включает виртуальную `custom`. |
-| `effects.h` | 16 анимаций, 14 встроенных палитр, `makeCustomPalette()`, циклическая интерполяция градиента. |
+| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.4.0"`, границы лимита тока, имя/пароль точки, тайминги. |
+| `catalog.h` | ID 16 эффектов и 17 палитр: 14 встроенных + `custom`, `custom2`, `custom3`. |
+| `effects.h` | 16 анимаций, `Rgb24`, `Palette` с позициями, `makeCustomPalette()` (1 цвет), `makeCustom2Palette()`, `makeCustom3Palette()`, циклический `samplePalette()`. |
 | `wire_utils.h` | Разбор HEX/беззнаковых значений для Wi‑Fi формы. |
 | `wifi_policy.h/.cpp` | Чистая политика первого подключения, fallback точки и забывания сети. |
 | `schedule_engine.h` | Ежедневное расписание на 24 часа без дней недели; тестируется на ПК. |
@@ -28,13 +28,13 @@ arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --warnings defaul
 .\moon_controller\tests\run_tests.cmd
 ```
 
-Финальная сборка v0.3.0: RAM 37 120 / 80 192 (46 %), IRAM 61 459 / 65 536
-(93 %), flash‑код 367 588 / 1 048 576 (35 %). Бинарник
-`moon-controller-0.3.0.bin` — **409 600 байт**, SHA‑256
-`d17949ce6b6a06d89473b52d0fa0c6f4ea7f93d2df86bd61d2772349c64ea2f5`,
+Финальная сборка v0.4.0: RAM 37 512 / 80 192 (46 %), IRAM 61 459 / 65 536
+(93 %), flash‑код 370 480 / 1 048 576 (35 %). Бинарник
+`moon-controller-0.4.0.bin` — **412 928 байт**, SHA‑256
+`cea99c9667b7119855d1e2faf2b7ce1acd8f2407c154a0e7d1152721d122e69a`,
 заголовок `0xE9`. Arduino CLI с конфигурацией Arduino IDE дал побайтно тот же
-бинарник. `static_assert` проверяет, что `PersistedConfig` (508 байт) влезает
-в EEPROM 512 байт.
+бинарник. `static_assert` проверяет размеры `LightState=18`, `Command=14`,
+старая раскладка v3=508, новая `PersistedConfig` v4=**466 байт** ≤512.
 
 В Arduino IDE: открыть `moon_controller.ino`, плата **`LOLIN(WEMOS) D1 R2 & mini`**,
 Flash Size **`4MB (FS:2MB OTA:~1019KB)`**, Erase Flash `All Flash Contents`.
@@ -43,8 +43,8 @@ Flash Size **`4MB (FS:2MB OTA:~1019KB)`**, Erase Flash `All Flash Contents`.
 другой скетчбук/CLI, при `FastLED.h: No such file` проверьте, что все четыре
 библиотеки лежат в его `libraries`.
 
-**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.3.0
-обновление возможно из приложения v0.3.0; прошивка отдаёт `/api/status` с
+**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.4.0
+обновление возможно из приложения v0.4.0; прошивка отдаёт `/api/status` с
 `version` и принимает образ. При несовпадении `real/configured` flash в
 Serial — пересобрать с правильным FQBN/Flash Size. На реальной плате
 авторами не запускалось, проверены сборка и host‑тесты.
@@ -76,9 +76,9 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 
 ## `config.h`
 
-| Константа | v0.3.0 | Смысл |
+| Константа | v0.4.0 | Смысл |
 |---|---|---|
-| `FIRMWARE_VERSION` | `"0.3.0"` | `/api/status`, mDNS TXT и OTA. |
+| `FIRMWARE_VERSION` | `"0.4.0"` | `/api/status`, mDNS TXT и OTA. |
 | `LED_PIN` / `TEMP_PIN` | D5 / D7 | Лента / 1‑Wire. |
 | `LED_COUNT` | 82 | Замкнутое кольцо, стык внизу. |
 | `CURRENT_LIMIT_MA` | 1800 | Умолчание лимита, меняется в приложении и хранится в EEPROM. |
@@ -97,7 +97,7 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 - Нет сети 30 с → AP поднимается, но `WiFi.begin` продолжает попытки каждые
   20 с даже при открытом портале; успешное подключение гасит портал.
 - mDNS: `moonlamp.local`, HTTP‑сервис и TXT `device=moonlamp`,
-  `version=0.3.0`. mDNS полезен для имени, но приложение находит лампу также
+`version=0.4.0`. mDNS полезен для имени, но приложение находит лампу также
   активным HTTP‑сканом /24 и UDP‑broadcast.
 - `POST /api/wifi/forget`: отвечает `{ok:true,forgetScheduled:true,delayMs:700}`,
   через ~0,7 с стирает SSID/пароль из EEPROM, отключает STA, останавливает
@@ -107,17 +107,22 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 
 ## Расписание и EEPROM
 
-EEPROM‑блок 512 байт. Текущая раскладка `PersistedConfig` версии **3** (magic
-`MOON`, CRC32): `wifiSsid[33]`, `wifiPassword[65]`, `LightState` (12 байт),
-`currentLimitMa` (uint16), счётчик команд, до 24 `Command` (16 байт), CRC.
-`LightState`: `power`, `brightness` 1..100, `mode` 0..15, `palette` 0..14
-(14 = `custom`), `speed` 1..100, резервные байты, `customColor` 0xRRGGBB.
-`Command`: `id` 1..65535, `minuteOfDay` **0..1439**, маска `changes`, поля
-`power`, `mode`, `brightness`, `palette`, `speed`, `customColor`. Дней недели
-и `enabled` в структуре нет: каждая валидная команда срабатывает ежедневно.
-Валидная команда меняет хотя бы одно поле; для смены цвета `changes` содержит
-бит палитры и при `palette == custom` записывается `customColor`. Неизменяемые
-параметры сохраняют текущее состояние.
+EEPROM‑блок 512 байт. Текущая раскладка `PersistedConfig` версии **4** (magic
+`MOON`, CRC32), **466 байт**: `wifiSsid[33]`, `wifiPassword[65]`,
+`LightState` (18 байт), `currentLimitMa` (uint16), счётчик команд, до 24
+`Command` (14 байт), CRC. `LightState` (выравнивание 1, без `#pragma pack`):
+`Rgb24 customColor` (3 байта), `Rgb24 gradientColor2` (3), `Rgb24
+gradientColor3` (3), `gradientPositions[3]` (0..255), `power`, `brightness`
+1..100, `mode` 0..15, `palette` 0..16 (`14 = custom`, `15 = custom2`,
+`16 = custom3`), `speed` 1..100, резервный байт. `Rgb24` — три байта R/G/B,
+свободно присваивается из `uint32_t` и обратно. Для активного `custom2`
+позиции 0 и 1 различны; для `custom3` различны все три.
+`Command`: `id` 1..65535, `minuteOfDay` **0..1439**, `Rgb24 customColor`,
+маска `changes`, `power`, `mode`, `brightness`, `palette`, `speed`. Дней
+недели и `enabled` нет: каждая валидная команда срабатывает ежедневно.
+Валидная команда меняет хотя бы одно поле. Снимок сплошного цвета хранится
+только для `palette == custom`; `custom2/custom3` лишь переключают палитру,
+используя сохранённые в `LightState` цвета и позиции на момент срабатывания.
 
 - Команда — событие ровно в минуту `minuteOfDay` (любую, включая 20:01 и
   23:59); при нескольких командах в минуту применяются в порядке массива.
@@ -129,12 +134,18 @@ EEPROM‑блок 512 байт. Текущая раскладка `PersistedConf
   сразу после проверки и не трогает состояние света. После выключения/сброса
   применяется последнее сохранённое состояние — команды при загрузке не
   «догоняются».
-- **Миграция v1 → v3:** при чтении старой раскладки v0.2.0 проверяется её CRC
-  и поля; Wi‑Fi, `id`, время, `changes`, световые параметры и команды
-  переносятся. `daysMask`/`enabled` отбрасываются (все команды ежедневные),
-  `customColor` получает умолчание `#FFB86B`, лимит тока — 1800. Новая
-  раскладка сразу пишется в EEPROM; при ошибке записи настройки остаются в RAM
-  до перезагрузки. Битый/чужой CRC → пустой конфиг с точкой настройки.
+- **Миграция v3 → v4 (v0.3.0 → v0.4.0):** читается старая структура
+  `PersistedConfigV3` (508 байт), проверяется CRC и поля. Wi‑Fi, лимит тока,
+  состояние (`power/brightness/mode/palette/speed/customColor`) и все команды
+  переносятся; старый `customColor` становится сплошным `Rgb24`, новые
+  градиенты получают умолчания: цвет2 `#4D8DFF`, цвет3 `#FF4D8A`, позиции
+  `[0,128,192]`. Затем новая раскладка пишется в EEPROM и проверяется
+  `hasValidContents`; при ошибке записи настройки остаются в RAM до
+  перезагрузки. В Serial успех: `EEPROM: migrated v3 -> v4`.
+- **Миграция v1 → v4 (v0.2.0 → v0.4.0):** Wi‑Fi, свет и команды переносятся,
+  `daysMask`/`enabled` отбрасываются (команды ежедневные), `customColor`
+  получает `#FFB86B`, лимит — 1800, новые градиенты — умолчания. Битый/чужой
+  CRC → пустой конфиг с точкой настройки.
 
 ## HTTP API
 
@@ -148,9 +159,11 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 
 ```json
 {
-  "device": "moonlamp", "version": "0.3.0",
-  "power": true, "brightness": 70, "mode": "breathe", "palette": "custom",
-  "color": 3368652, "speed": 50, "currentLimitMa": 1800, "powerLimited": false,
+  "device": "moonlamp", "version": "0.4.0",
+  "power": true, "brightness": 70, "mode": "breathe", "palette": "custom3",
+  "color": 3368652, "color2": 2280584, "color3": 16731530,
+  "positions": [20, 100, 180],
+  "speed": 50, "currentLimitMa": 1800, "powerLimited": false,
   "outputOn": true, "effectiveBrightness": 70, "ledCount": 82,
   "temperature": 23.4, "temperatureValid": true, "temperatureSource": "room",
   "thermal": "normal", "thermalLimited": false, "thermalLimitPercent": 100,
@@ -162,8 +175,13 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 }
 ```
 
-`color` — всегда сохранённый пользовательский цвет (целое 0xRRGGBB, 0…16777215;
-в примере `0x3366CC` = 3368652), даже когда активна встроенная палитра.
+`color`, `color2`, `color3` — сохранённые пользовательские цвета (целые
+0xRRGGBB, 0…16777215; в примере `color=0x3366CC`, `color2=0x22CC88`,
+`color3=0xFF4D8A`), даже когда активна встроенная палитра или один цвет.
+`positions` — [3] чисел 0..255 вокруг кольца: 0 — LED 0 сразу после нижнего
+стыка, далее по ленте. Для `custom2` используются первые две позиции, для
+`custom3` — все три; у активного градиента занимающие места должны быть
+различны. `palette:"custom"` — сплошной `color`, без градиента.
 `temperature` = `null` и `temperatureValid:false`, если датчик не отвечает;
 на яркость это не влияет. `powerLimited` — FastLED снизила последний кадр из‑за
 `currentLimitMa`.
@@ -171,23 +189,34 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 ### `PUT /api/state`
 
 Одно или несколько полей: `power` (bool), `brightness` (1..100), `mode` (ID),
-`palette` (ID, включая `"custom"`), `color` (int 0…0xFFFFFF), `speed` (1..100),
-`currentLimitMa` (int 100…5000). Тело ≤ 512 байт.
+`palette` (ID, включая `"custom"`, `"custom2"`, `"custom3"`), `color`, `color2`,
+`color3` (int 0…0xFFFFFF), `positions` (массив ровно из 3 целых 0..255),
+`speed` (1..100), `currentLimitMa` (int 100…5000). Тело ≤ 512 байт.
 
 ```json
-{"power": true, "brightness": 45, "mode": "stars", "palette": "custom",
- "color": 3368652, "speed": 60, "currentLimitMa": 2500}
+{"power": true, "brightness": 45, "mode": "stars", "palette": "custom3",
+ "color": 3368652, "color2": 2280584, "color3": 16731530,
+ "positions": [20, 100, 180], "speed": 60, "currentLimitMa": 2500}
 ```
 
-`color` без `palette` сам включает `"custom"`. `palette:"custom"` без `color`
-оставляет ранее сохранённый цвет. Сочетание `color` с встроенной палитрой
-отклоняется `color_requires_custom_palette`. После валидации конфигурация
+`color` без `palette` включает сплошной `"custom"`; `color2` без `palette`
+включает `"custom2"`, `color3` без `palette` — `"custom3"`. `palette:"custom"`,
+`"custom2"`, `"custom3"` без цветов/позиций включают ранее сохранённые
+данные. `color2` разрешён только для `custom2/custom3`, `color3` и
+`positions` только для соответствующих градиентов; сочетание с встроенной
+палитрой или одиночным `custom` отклоняется (`color_requires_custom_palette`,
+`color2_requires_gradient_palette`, `color3_requires_custom3_palette`,
+`positions_require_gradient_palette`). Одинаковые позиции активного градиента
+дают `duplicate_gradient_positions`. После валидации конфигурация
 сразу пишется в EEPROM; при ошибке записи — 500 `storage_write_failed`, состояние не
 меняется. Возвращает свежий `/api/status`. Ошибки: `missing_body`, 413
 `payload_too_large`, `invalid_json_object`, `invalid_power`, `invalid_brightness`,
 `brightness_out_of_range`, `invalid_mode`, `unknown_mode`, `invalid_palette`,
 `unknown_palette`, `invalid_color`, `color_out_of_range`,
-`color_requires_custom_palette`, `invalid_speed`, `speed_out_of_range`,
+`color_requires_custom_palette`, `invalid_color2`, `color2_out_of_range`,
+`invalid_color3`, `color3_out_of_range`, `invalid_positions`,
+`positions_out_of_range`, перечисленные выше `*_requires_*`,
+`duplicate_gradient_positions`, `invalid_speed`, `speed_out_of_range`,
 `invalid_current_limit`, `current_limit_out_of_range`, `no_supported_fields`.
 
 ### `GET /api/schedule` и `PUT /api/schedule`
@@ -199,7 +228,10 @@ GET: `{"ok":true,"commands":[...]}`. PUT — полная замена:
 0…0xFFFFFF), `speed` (1..100). Нужно хотя бы одно изменяемое поле. Команда
 со своим цветом: `{"palette":"custom","color":3368652}` или только
 `{"color":3368652}`; `palette:"custom"` без `color` в команде запрещена, а
-`color` с встроенной палитрой — тоже. Ответ на PUT: `{"ok":true,"commands":[...]}`.
+`color` с встроенной палитрой — тоже. Палитры `custom2`/`custom3` в команде
+указываются без `color`: `{"palette":"custom2"}` включает текущий сохранённый
+в лампе градиент (цвета/позиции в команде не хранятся и не принимаются).
+Ответ на PUT: `{"ok":true,"commands":[...]}`.
 В GET/PUT каждая команда дополняется `"daysMask":127,
 "enabled":true` **только для совместимости со старым приложением**; при
 разборе эти поля игнорируются. Ошибки: `missing_body`, 413 `payload_too_large`,
@@ -215,12 +247,13 @@ GET: `{"ok":true,"commands":[...]}`. PUT — полная замена:
 
 ### `GET /api/catalog`
 
-`{"ok":true,"modes":["solid", ...16],"palettes":["amber", ...14,"custom"]}`.
+`{"ok":true,"modes":["solid", ...16],"palettes":["amber", ...14,"custom","custom2","custom3"]}`.
 ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `flame`,
 `aurora`, `pulse`, `eclipse`, `orbit`, `meteor`, `tide`, `candle`, `plasma`,
 `confetti`. Встроенные палитры: `amber`, `moonlight`, `ocean`, `sunset`,
 `aurora`, `ember`, `sakura`, `emerald`, `nebula`, `ice`, `candy`, `forest`,
-`lavender`, `prism`; `custom` — пользовательская.
+`lavender`, `prism`; `custom` — сплошной цвет, `custom2`/`custom3` — свои
+градиенты из 2/3 цветов.
 
 ### `POST /api/wifi/forget` — см. Wi‑Fi выше.
 
@@ -242,7 +275,7 @@ ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `fla
 
 Порт **4211**, broadcast на `255.255.255.255` и адрес .255 каждой IPv4‑сети;
 токен `MOONLAMP_DISCOVER`. Лампа отвечает JSON:
-`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.3.0"}`.
+`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.4.0"}`.
 В режиме точки `ip` = `192.168.4.1`. Приложение дополнительно ищет лампу
 активным HTTP‑сканом и по `moonlamp.local` — ответ приходит с любым из IP.
 
@@ -259,18 +292,26 @@ ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `fla
 N цветов цикл состоит из N переходов (последний→первый). Поэтому на стыке
 LED81→LED0 нет скачка цвета. Пространственные фазы всех градиентных режимов
 целочисленные либо симметричные по кольцу; в «Авроре» и «Затмении» убраны
-нецелые множители. `makeCustomPalette(0xRRGGBB)` строит 4 цвета: тёмный (×0.16),
-средний (×0.52), исходный и светлый блик (доля 0.32 к белому с округлением);
-чёрный цвет даёт четыре чёрные остановки. Та же формула повторится в
-приложении для превью. `MODE_SOLID` использует эту циклическую палитру.
+нецелые множители. `makeCustomPalette(0xRRGGBB)` возвращает **одну остановку**
+ровно выбранного RGB (`stopCount=1`): «Свой цвет» сплошной, анимации меняют
+только яркость/искры вокруг него, `MODE_SOLID` даёт одинаковый цвет на всех
+LED. `makeCustom2Palette(c1,c2,p1,p2)` и `makeCustom3Palette(c1,c2,c3,p1,p2,p3)`
+создают `Palette` с `positioned=1`: опорные точки сортируются по позициям
+0..255, `samplePalette()` идёт по кольцу `x=frac(pos)*256`, находит нужный
+интервал и применяет smoothstep; за последней точкой плавно переходит к первой
+через замыкающий интервал. Одинаковые позиции недопустимы для активного
+градиента. Приложение повторяет алгоритм в `samplePaletteDef` для превью
+(33 цветных сэмпла) и цвета маркеров расписания.
 
 ## Host‑тесты
 
 `tests/run_tests.cmd` компилирует MSVC C++17 и запускает три набора:
-`schedule_engine_test` — **89** проверок (валидация, любая минута 0..1439,
-несколько команд в минуту, порядок, частичные изменения, custom цвет, отсутствие
-дней, 23:59); `wifi_policy_test` — **79**; `effects_test` — **329** (все режимы,
-циклический градиент, smoothstep, отсутствие шва на 82 LED, пользовательская
-палитра для всех 16 режимов, границы, 1/2/7/96 LED, заполнение буфера, числа без
-NaN/Inf, детерминизм). Итог v0.3.0: **497 проверок, 0 ошибок**. На реальном
-ESP8266 прошивка не запускалась.
+`schedule_engine_test` — **120** проверок (валидация, любая минута 0..1439,
+несколько команд в минуту, порядок, частичные изменения, сплошной custom,
+переключение custom2/custom3, позиции/дубли, отсутствие дней, 23:59);
+`wifi_policy_test` — **79**; `effects_test` — **425** (все режимы, сплошной
+цвет на всех LED, двойной/тройной градиент с произвольными позициями,
+сортировка/замыкание/smoothstep, отсутствие шва на 82 LED, границы,
+1/2/7/96 LED, заполнение буфера, числа без NaN/Inf, детерминизм). Итог
+v0.4.0: **624 проверки, 0 ошибок**. На реальном ESP8266 прошивка не
+запускалась.

@@ -304,6 +304,21 @@ class MoonController extends ChangeNotifier {
       _safeNotify();
       return Future<bool>.value(false);
     }
+    if ((patch.color2 != null &&
+            (patch.color2! < 0 || patch.color2! > 0xFFFFFF)) ||
+        (patch.color3 != null &&
+            (patch.color3! < 0 || patch.color3! > 0xFFFFFF))) {
+      _actionError = 'Цвет градиента должен быть в диапазоне #000000…#FFFFFF.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    if (patch.positions != null &&
+        (patch.positions!.length != 3 ||
+            patch.positions!.any((p) => p < 0 || p > 255))) {
+      _actionError = 'Позиции градиента должны быть числами 0..255.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
     if (patch.currentLimitMa != null &&
         (patch.currentLimitMa! < 100 || patch.currentLimitMa! > 5000)) {
       _actionError = 'Лимит тока должен быть от 100 до 5000 мА.';
@@ -379,6 +394,48 @@ class MoonController extends ChangeNotifier {
       return Future<bool>.value(false);
     }
     return updateState(LightPatch(palette: kCustomPaletteId, color: rgb));
+  }
+
+  /// Сохраняет и включает свой градиент. [colors] — 2 или 3 цвета 0xRRGGBB,
+  /// [positions] — три позиции 0..255 вокруг кольца (для double нужны первые
+  /// две различные, третья сохраняется для будущего тройного).
+  Future<bool> setCustomGradient({
+    required String palette,
+    required List<int> colors,
+    required List<int> positions,
+  }) {
+    if (palette != kCustom2PaletteId && palette != kCustom3PaletteId) {
+      _actionError = 'Неизвестный пользовательский градиент.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    final count = palette == kCustom2PaletteId ? 2 : 3;
+    if (colors.length != count || colors.any((c) => c < 0 || c > 0xFFFFFF)) {
+      _actionError = 'Проверьте цвета градиента.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    if (positions.length != 3 || positions.any((p) => p < 0 || p > 255)) {
+      _actionError = 'Позиции градиента должны быть числами 0..255.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    final used = positions.take(count).toList();
+    if (used.toSet().length != count) {
+      _actionError =
+          'Расположение цветов не должно совпадать: выберите разные позиции.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    return updateState(
+      LightPatch(
+        palette: palette,
+        color: colors[0],
+        color2: colors[1],
+        color3: count == 3 ? colors[2] : null,
+        positions: List<int>.unmodifiable(positions),
+      ),
+    );
   }
 
   Future<bool> setCurrentLimit(int milliamps) =>

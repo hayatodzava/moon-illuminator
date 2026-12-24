@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
@@ -190,6 +191,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         final defaultPaletteId = status?.palette ?? 'amber';
                         final defaultColor =
                             status?.customColor ?? kDefaultCustomColor;
+                        final defaultColor2 =
+                            status?.gradientColor2 ?? kDefaultGradientColor2;
+                        final defaultColor3 =
+                            status?.gradientColor3 ?? kDefaultGradientColor3;
+                        final defaultPositions =
+                            status?.gradientPositions ??
+                            kDefaultGradientPositions;
                         return Stack(
                           children: [
                             Positioned.fill(
@@ -220,6 +228,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                         nowMinute: status?.currentMinuteOfDay,
                                         defaultPaletteId: defaultPaletteId,
                                         defaultColor: defaultColor,
+                                        defaultColor2: defaultColor2,
+                                        defaultColor3: defaultColor3,
+                                        defaultPositions: defaultPositions,
                                       ),
                                     ),
                                   ),
@@ -241,6 +252,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                   maxHeight: panelMaxHeight,
                                   defaultPaletteId: defaultPaletteId,
                                   defaultColor: defaultColor,
+                                  defaultColor2: defaultColor2,
+                                  defaultColor3: defaultColor3,
+                                  defaultPositions: defaultPositions,
                                   onClose: _closePanel,
                                   onAdd: () => _openEditor(
                                     initialMinute: scheduleStepStartMinute(
@@ -384,6 +398,9 @@ class _MinutePanel extends StatelessWidget {
     required this.maxHeight,
     required this.defaultPaletteId,
     required this.defaultColor,
+    required this.defaultColor2,
+    required this.defaultColor3,
+    required this.defaultPositions,
     required this.onClose,
     required this.onAdd,
     required this.onEdit,
@@ -397,6 +414,9 @@ class _MinutePanel extends StatelessWidget {
   final double maxHeight;
   final String defaultPaletteId;
   final int defaultColor;
+  final int defaultColor2;
+  final int defaultColor3;
+  final List<int> defaultPositions;
   final VoidCallback onClose;
   final VoidCallback onAdd;
   final ValueChanged<ScheduleCommand> onEdit;
@@ -516,6 +536,9 @@ class _MinutePanel extends StatelessWidget {
                               command: commands[i],
                               defaultPaletteId: defaultPaletteId,
                               defaultColor: defaultColor,
+                              defaultColor2: defaultColor2,
+                              defaultColor3: defaultColor3,
+                              defaultPositions: defaultPositions,
                               enabled: canEdit,
                               onTap: () => onEdit(commands[i]),
                             ),
@@ -566,6 +589,9 @@ class _CommandCard extends StatelessWidget {
     required this.command,
     required this.defaultPaletteId,
     required this.defaultColor,
+    required this.defaultColor2,
+    required this.defaultColor3,
+    required this.defaultPositions,
     required this.enabled,
     required this.onTap,
   });
@@ -573,6 +599,9 @@ class _CommandCard extends StatelessWidget {
   final ScheduleCommand command;
   final String defaultPaletteId;
   final int defaultColor;
+  final int defaultColor2;
+  final int defaultColor3;
+  final List<int> defaultPositions;
   final bool enabled;
   final VoidCallback onTap;
 
@@ -581,6 +610,9 @@ class _CommandCard extends StatelessWidget {
     final palette = paletteForStatus(
       command.palette ?? defaultPaletteId,
       command.color ?? defaultColor,
+      color2: defaultColor2,
+      color3: defaultColor3,
+      positions: defaultPositions,
     );
     final effect = effectFor(command.mode);
     return Material(
@@ -665,6 +697,9 @@ class _TimelinePainter extends CustomPainter {
     required this.nowMinute,
     required this.defaultPaletteId,
     required this.defaultColor,
+    required this.defaultColor2,
+    required this.defaultColor3,
+    required this.defaultPositions,
   });
 
   final List<ScheduleCommand> commands;
@@ -672,6 +707,9 @@ class _TimelinePainter extends CustomPainter {
   final int? nowMinute;
   final String defaultPaletteId;
   final int defaultColor;
+  final int defaultColor2;
+  final int defaultColor3;
+  final List<int> defaultPositions;
 
   static const double _stepHeight = _ScheduleScreenState.stepHeight;
   static const double _top = _ScheduleScreenState.topPad;
@@ -805,6 +843,9 @@ class _TimelinePainter extends CustomPainter {
       final color = paletteForStatus(
         first.palette ?? defaultPaletteId,
         first.color ?? defaultColor,
+        color2: defaultColor2,
+        color3: defaultColor3,
+        positions: defaultPositions,
       ).lightColor;
       final point = Offset(_railX, _yStep(step));
       canvas.drawCircle(point, 7.2, Paint()..color = AppColors.surface);
@@ -919,6 +960,9 @@ class _TimelinePainter extends CustomPainter {
         oldDelegate.selectedStep != selectedStep ||
         oldDelegate.nowMinute != nowMinute ||
         oldDelegate.defaultPaletteId != defaultPaletteId ||
-        oldDelegate.defaultColor != defaultColor;
+        oldDelegate.defaultColor != defaultColor ||
+        oldDelegate.defaultColor2 != defaultColor2 ||
+        oldDelegate.defaultColor3 != defaultColor3 ||
+        !listEquals(oldDelegate.defaultPositions, defaultPositions);
   }
 }

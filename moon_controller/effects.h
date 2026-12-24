@@ -14,6 +14,31 @@ struct Rgb {
   uint8_t b;
 };
 
+// Компактный цвет 0xRRGGBB для EEPROM (3 байта, без выравнивания).
+// Присваивается и сравнивается как uint32_t: state.customColor = 0x12ABEF.
+struct Rgb24 {
+  uint8_t r;
+  uint8_t g;
+  uint8_t b;
+
+  constexpr Rgb24() : r(0), g(0), b(0) {}
+  constexpr Rgb24(uint32_t rgb)
+      : r(static_cast<uint8_t>((rgb >> 16) & 0xFF)),
+        g(static_cast<uint8_t>((rgb >> 8) & 0xFF)),
+        b(static_cast<uint8_t>(rgb & 0xFF)) {}
+  Rgb24& operator=(uint32_t rgb) {
+    r = static_cast<uint8_t>((rgb >> 16) & 0xFF);
+    g = static_cast<uint8_t>((rgb >> 8) & 0xFF);
+    b = static_cast<uint8_t>(rgb & 0xFF);
+    return *this;
+  }
+  constexpr operator uint32_t() const {
+    return (static_cast<uint32_t>(r) << 16) |
+           (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+  }
+  constexpr Rgb toRgb() const { return Rgb{r, g, b}; }
+};
+
 // ВАЖНО: порядок обязан совпадать с modeIds[] в catalog.h и с приложением.
 enum ModeId : uint8_t {
   MODE_SOLID = 0,
@@ -40,6 +65,10 @@ static const uint8_t MAX_PALETTE_STOPS = 7;
 struct Palette {
   uint8_t stopCount;
   Rgb stops[MAX_PALETTE_STOPS];
+  // Для встроенных палитр позиции равномерные (positioned = 0).
+  // У пользовательских градиентов цвета отсортированы по positions[].
+  uint8_t positions[MAX_PALETTE_STOPS];
+  uint8_t positioned;
 };
 
 // Палитры подобраны под рассеянный свет из-за матового PLA и белую луну.
@@ -86,6 +115,8 @@ static const uint8_t PALETTE_COUNT =
     static_cast<uint8_t>(sizeof(PALETTES) / sizeof(PALETTES[0]));
 // Индекс виртуальной палитры "custom" в PALETTE_IDS[] (после встроенных).
 static const uint8_t PALETTE_CUSTOM_INDEX = PALETTE_COUNT;
+static const uint8_t PALETTE_CUSTOM2_INDEX = PALETTE_COUNT + 1;
+static const uint8_t PALETTE_CUSTOM3_INDEX = PALETTE_COUNT + 2;
 
 inline float clamp01(float value) {
   if (value < 0.0f) return 0.0f;
@@ -133,28 +164,47 @@ inline Rgb rgbAddScaled(const Rgb& base, const Rgb& add, float k) {
           floatToByte((base.b + add.b * k) / 255.0f)};
 }
 
-// Пользовательский цвет превращается в 4-ступенчатую палитру того же оттенка:
-// тёмный тон → средний → сам цвет → светлый блик. Приложение строит такую же
-// палитру для превью, поэтому формула должна совпадать с moon_catalog.dart.
+// «Свой цвет» — ровно один цвет без градиента. Анимации меняют только
+// яркость/прозрачность/искры вокруг этого цвета; «Ровный свет» даёт сплошной
+// выбранный RGB по всему кольцу.
 inline Palette makeCustomPalette(uint32_t rgb) {
   Palette palette{};
-  const uint8_t r = static_cast<uint8_t>((rgb >> 16) & 0xFF);
-  const uint8_t g = static_cast<uint8_t>((rgb >> 8) & 0xFF);
-  const uint8_t b = static_cast<uint8_t>(rgb & 0xFF);
-  const Rgb base{r, g, b};
-  palette.stopCount = 4;
-  if (rgb == 0) {
-    palette.stops[0] = palette.stops[1] = palette.stops[2] =
-        palette.stops[3] = Rgb{0, 0, 0};
-    return palette;
+  palette.stopCount = 1;
+  palette.positioned = 0;
+  palette.stops[0] = Rgb24(rgb).toRgb();
+  return palette;
+}
+
+// Сортирует опорные цвета по расположению на кольце (0..255).
+// Позиция 0 соответствует LED 0, 255 — последнему сектору перед ним.
+inline void addPositionedStop(Palette& palette, Rgb color, uint8_t position) {
+  uint8_t at = palette.stopCount;
+  while (at > 0 && palette.positions[at - 1] > position) {
+    palette.positions[at] = palette.positions[at - 1];
+    palette.stops[at] = palette.stops[at - 1];
+    --at;
   }
-  palette.stops[0] = rgbScale(base, 0.16f);
-  palette.stops[1] = rgbScale(base, 0.52f);
-  palette.stops[2] = base;
-  palette.stops[3] = Rgb{
-      static_cast<uint8_t>(r + (255 - r) * 0.32f + 0.5f),
-      static_cast<uint8_t>(g + (255 - g) * 0.32f + 0.5f),
-      static_cast<uint8_t>(b + (255 - b) * 0.32f + 0.5f)};
+  palette.positions[at] = position;
+  palette.stops[at] = color;
+  palette.stopCount++;
+}
+
+inline Palette makeCustom2Palette(uint32_t c1, uint32_t c2, uint8_t p1,
+                                  uint8_t p2) {
+  Palette palette{};
+  palette.positioned = 1;
+  addPositionedStop(palette, Rgb24(c1).toRgb(), p1);
+  if (p2 != p1) addPositionedStop(palette, Rgb24(c2).toRgb(), p2);
+  return palette;
+}
+
+inline Palette makeCustom3Palette(uint32_t c1, uint32_t c2, uint32_t c3,
+                                  uint8_t p1, uint8_t p2, uint8_t p3) {
+  Palette palette{};
+  palette.positioned = 1;
+  addPositionedStop(palette, Rgb24(c1).toRgb(), p1);
+  if (p2 != p1) addPositionedStop(palette, Rgb24(c2).toRgb(), p2);
+  if (p3 != p1 && p3 != p2) addPositionedStop(palette, Rgb24(c3).toRgb(), p3);
   return palette;
 }
 
@@ -164,6 +214,31 @@ inline Palette makeCustomPalette(uint32_t rgb) {
 inline Rgb samplePalette(const Palette& palette, float pos) {
   if (palette.stopCount <= 1) return palette.stops[0];
   const float wrapped = frac(pos);
+  if (palette.positioned) {
+    // Градиент с произвольными позициями цветов (0..255 вокруг кольца).
+    // Между каждой парой опорных точек — smoothstep; последний цвет плавно
+    // переходит в первый через замыкающий интервал.
+    const float x = wrapped * 256.0f;
+    const uint8_t n = palette.stopCount;
+    for (uint8_t i = 0; i < n; ++i) {
+      const uint8_t j = static_cast<uint8_t>((i + 1) % n);
+      const uint16_t start = palette.positions[i];
+      const uint16_t span =
+          static_cast<uint16_t>((palette.positions[j] + 256 - start) & 0xFF);
+      if (span == 0) continue;
+      float d = x - static_cast<float>(start);
+      if (d < 0.0f) d += 256.0f;
+      if (d > static_cast<float>(span)) continue;
+      const float raw = clamp01(d / static_cast<float>(span));
+      const float t = raw * raw * (3.0f - 2.0f * raw);
+      const Rgb a = palette.stops[i];
+      const Rgb b = palette.stops[j];
+      return {static_cast<uint8_t>(a.r + (b.r - a.r) * t + 0.5f),
+              static_cast<uint8_t>(a.g + (b.g - a.g) * t + 0.5f),
+              static_cast<uint8_t>(a.b + (b.b - a.b) * t + 0.5f)};
+    }
+    return palette.stops[0];
+  }
   const float scaled = wrapped * palette.stopCount;
   int index = static_cast<int>(scaled);
   if (index >= palette.stopCount) index = 0;

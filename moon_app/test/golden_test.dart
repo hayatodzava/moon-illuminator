@@ -105,6 +105,12 @@ void main() {
       const Offset(0, -640),
     );
     await tester.pumpAndSettle();
+    final paletteList = find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.right,
+    );
+    await tester.drag(paletteList.first, const Offset(-5000, 0));
+    await tester.pumpAndSettle();
     await expectLater(
       find.byKey(_shotKey),
       matchesGoldenFile('goldens/home_palettes.png'),
@@ -253,6 +259,39 @@ void main() {
     await expectLater(
       find.byKey(_shotKey),
       matchesGoldenFile('goldens/color_picker.png'),
+    );
+  });
+
+  testWidgets('golden: свой двойной градиент', (tester) async {
+    final (controller, _) = await _start(tester);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _shotKey,
+        child: MoonApp(
+          key: UniqueKey(),
+          controller: controller,
+          autoCheckUpdates: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('palette-amber')));
+    await tester.pumpAndSettle();
+    final horizontal = find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.right,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('palette-custom2')),
+      220,
+      scrollable: horizontal.first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('palette-custom2')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byKey(_shotKey),
+      matchesGoldenFile('goldens/gradient_editor.png'),
     );
   });
 }

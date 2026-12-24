@@ -12,14 +12,25 @@ class EffectDef {
 
 /// Палитра. Цвета и их порядок совпадают с stops[] в effects.h прошивки.
 class PaletteDef {
-  const PaletteDef(this.id, this.title, this.colors);
+  const PaletteDef(this.id, this.title, this.colors, [this.positions]);
 
   final String id;
   final String title;
   final List<Color> colors;
 
-  Color get mainColor => colors[colors.length > 1 ? 1 : 0];
-  Color get lightColor => colors.last;
+  /// Для пользовательских градиентов — позиции опорных цветов вокруг кольца
+  /// (0..255), уже отсортированные по возрастанию. У встроенных null.
+  final List<int>? positions;
+
+  Color get mainColor =>
+      positions != null ? colors.first : colors[colors.length > 1 ? 1 : 0];
+
+  Color get lightColor {
+    if (positions == null) return colors.last;
+    return colors.reduce(
+      (a, b) => a.computeLuminance() >= b.computeLuminance() ? a : b,
+    );
+  }
 }
 
 const List<EffectDef> kEffects = [
@@ -206,49 +217,123 @@ const List<PaletteDef> kPalettes = [
 ];
 
 const String kCustomPaletteId = 'custom';
+const String kCustom2PaletteId = 'custom2';
+const String kCustom3PaletteId = 'custom3';
+const List<String> kCustomPaletteIds = [
+  kCustomPaletteId,
+  kCustom2PaletteId,
+  kCustom3PaletteId,
+];
 const int kDefaultCustomColor = 0xFFB86B;
+const int kDefaultGradientColor2 = 0x4D8DFF;
+const int kDefaultGradientColor3 = 0xFF4D8A;
+const List<int> kDefaultGradientPositions = [0, 128, 192];
 
 String colorToHex(int rgb) =>
     '#${(rgb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
-Color _scaleColor(Color c, double k) => Color.fromARGB(
-  255,
-  (c.r * 255.0 * k).round().clamp(0, 255),
-  (c.g * 255.0 * k).round().clamp(0, 255),
-  (c.b * 255.0 * k).round().clamp(0, 255),
-);
+/// Позиция 0..255 вокруг кольца в градусах для подписи слайдера.
+String gradientPositionDegrees(int position) =>
+    '${(position.clamp(0, 255) * 360 / 256).round()}°';
 
-Color _lightenColor(Color c, double k) => Color.fromARGB(
-  255,
-  (c.r * 255.0 + (255.0 - c.r * 255.0) * k).round().clamp(0, 255),
-  (c.g * 255.0 + (255.0 - c.g * 255.0) * k).round().clamp(0, 255),
-  (c.b * 255.0 + (255.0 - c.b * 255.0) * k).round().clamp(0, 255),
-);
+Color _colorFromRgb(int rgb) =>
+    Color.fromARGB(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 
-/// Пользовательская палитра из цвета пикера. Формула совпадает с
-/// `makeCustomPalette()` в effects.h (тёмный → средний → цвет → блик).
-PaletteDef customPaletteForRgb(int rgb) {
-  final value = rgb & 0xFFFFFF;
-  final base = Color.fromARGB(
-    255,
-    (value >> 16) & 0xFF,
-    (value >> 8) & 0xFF,
-    value & 0xFF,
-  );
-  if (value == 0) {
-    return const PaletteDef(kCustomPaletteId, 'Свой цвет', [
-      Color(0xFF000000),
-      Color(0xFF000000),
-      Color(0xFF000000),
-      Color(0xFF000000),
-    ]);
+int _lerpByte(int a, int b, double t) =>
+    (a + (b - a) * t + 0.5).floor().clamp(0, 255);
+
+/// «Свой цвет» — ровно один сплошной цвет, без градиента и блика.
+PaletteDef customPaletteForRgb(int rgb) =>
+    PaletteDef(kCustomPaletteId, 'Свой цвет', [_colorFromRgb(rgb & 0xFFFFFF)]);
+
+/// Строит пользовательскую палитру из 2/3 цветов с позициями 0..255.
+/// Опорные точки сортируются по позиции; одинаковые позиции недопустимы.
+PaletteDef _positionedPalette(
+  String id,
+  String title,
+  List<int> colors,
+  List<int> positions,
+) {
+  final stops = <({int position, Color color})>[];
+  for (var i = 0; i < colors.length; i++) {
+    final p = positions[i].clamp(0, 255).toInt();
+    if (stops.any((s) => s.position == p)) continue;
+    stops.add((position: p, color: _colorFromRgb(colors[i] & 0xFFFFFF)));
   }
-  return PaletteDef(kCustomPaletteId, 'Свой цвет', [
-    _scaleColor(base, 0.16),
-    _scaleColor(base, 0.52),
-    base,
-    _lightenColor(base, 0.32),
-  ]);
+  stops.sort((a, b) => a.position.compareTo(b.position));
+  return PaletteDef(
+    id,
+    title,
+    [for (final s in stops) s.color],
+    [for (final s in stops) s.position],
+  );
+}
+
+PaletteDef customGradientPalette({
+  required String id,
+  int color1 = kDefaultCustomColor,
+  int color2 = kDefaultGradientColor2,
+  int color3 = kDefaultGradientColor3,
+  List<int> positions = kDefaultGradientPositions,
+}) {
+  if (id == kCustom2PaletteId) {
+    return _positionedPalette(kCustom2PaletteId, 'Свой двойной градиент', [
+      color1,
+      color2,
+    ], positions);
+  }
+  return _positionedPalette(kCustom3PaletteId, 'Свой тройной градиент', [
+    color1,
+    color2,
+    color3,
+  ], positions);
+}
+
+/// Точная копия `samplePalette()` из effects.h: smoothstep, замыкание
+/// последнего цвета в первый и произвольные позиции у пользовательских
+/// градиентов. Используется для цветных превью карточек.
+Color samplePaletteDef(PaletteDef palette, double pos) {
+  if (palette.colors.length <= 1) return palette.colors.first;
+  final wrapped = pos - pos.floorToDouble();
+  final positions = palette.positions;
+  if (positions != null && positions.length == palette.colors.length) {
+    final x = wrapped * 256.0;
+    final n = palette.colors.length;
+    for (var i = 0; i < n; i++) {
+      final j = (i + 1) % n;
+      final start = positions[i];
+      final span = (positions[j] + 256 - start) & 0xFF;
+      if (span == 0) continue;
+      var d = x - start;
+      if (d < 0) d += 256.0;
+      if (d > span) continue;
+      final raw = (d / span).clamp(0.0, 1.0).toDouble();
+      final t = raw * raw * (3.0 - 2.0 * raw);
+      final a = palette.colors[i];
+      final b = palette.colors[j];
+      return Color.fromARGB(
+        255,
+        _lerpByte((a.r * 255).round(), (b.r * 255).round(), t),
+        _lerpByte((a.g * 255).round(), (b.g * 255).round(), t),
+        _lerpByte((a.b * 255).round(), (b.b * 255).round(), t),
+      );
+    }
+    return palette.colors.first;
+  }
+  final n = palette.colors.length;
+  final scaled = wrapped * n;
+  var index = scaled.floor();
+  if (index >= n) index = 0;
+  final raw = scaled - scaled.floorToDouble();
+  final t = raw * raw * (3.0 - 2.0 * raw);
+  final a = palette.colors[index];
+  final b = palette.colors[(index + 1) % n];
+  return Color.fromARGB(
+    255,
+    _lerpByte((a.r * 255).round(), (b.r * 255).round(), t),
+    _lerpByte((a.g * 255).round(), (b.g * 255).round(), t),
+    _lerpByte((a.b * 255).round(), (b.b * 255).round(), t),
+  );
 }
 
 EffectDef effectFor(String? id) {
@@ -259,7 +344,9 @@ EffectDef effectFor(String? id) {
 }
 
 PaletteDef paletteFor(String? id) {
-  if (id == kCustomPaletteId) return customPaletteForRgb(kDefaultCustomColor);
+  if (kCustomPaletteIds.contains(id)) {
+    return paletteForStatus(id, kDefaultCustomColor);
+  }
   for (final palette in kPalettes) {
     if (palette.id == id) return palette;
   }
@@ -269,20 +356,42 @@ PaletteDef paletteFor(String? id) {
 bool isKnownEffect(String id) => kEffects.any((effect) => effect.id == id);
 
 bool isKnownPalette(String id) =>
-    id == kCustomPaletteId || kPalettes.any((palette) => palette.id == id);
+    kCustomPaletteIds.contains(id) ||
+    kPalettes.any((palette) => palette.id == id);
 
-PaletteDef paletteForStatus(String? paletteId, int customColor) {
+PaletteDef paletteForStatus(
+  String? paletteId,
+  int customColor, {
+  int color2 = kDefaultGradientColor2,
+  int color3 = kDefaultGradientColor3,
+  List<int> positions = kDefaultGradientPositions,
+}) {
   if (paletteId == kCustomPaletteId) {
     return customPaletteForRgb(customColor);
+  }
+  if (paletteId == kCustom2PaletteId || paletteId == kCustom3PaletteId) {
+    return customGradientPalette(
+      id: paletteId!,
+      color1: customColor,
+      color2: color2,
+      color3: color3,
+      positions: positions,
+    );
   }
   return paletteFor(paletteId);
 }
 
-/// Останавливает вертикальный градиент в цветах палитры.
+/// Градиент из 33 сэмплов той же функции, что и прошивка. Один цвет даёт
+/// сплошную плашку; 2/3 цвета учитывают позиции вокруг кольца.
 Gradient paletteGradient(PaletteDef palette, {bool horizontal = true}) {
+  final colors = List<Color>.generate(
+    33,
+    (i) => samplePaletteDef(palette, i / 32.0),
+    growable: false,
+  );
   return LinearGradient(
     begin: horizontal ? Alignment.centerLeft : Alignment.topCenter,
     end: horizontal ? Alignment.centerRight : Alignment.bottomCenter,
-    colors: palette.colors,
+    colors: colors,
   );
 }

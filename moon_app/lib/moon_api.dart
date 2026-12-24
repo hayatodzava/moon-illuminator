@@ -267,10 +267,22 @@ class MoonApi implements MoonApiClient {
       case 'invalid_color':
       case 'color_out_of_range':
       case 'color_requires_custom_palette':
+      case 'invalid_color2':
+      case 'color2_out_of_range':
+      case 'invalid_color3':
+      case 'color3_out_of_range':
+      case 'color2_requires_gradient_palette':
+      case 'color3_requires_custom3_palette':
       case 'invalid_command_color':
       case 'command_color_requires_custom_palette':
       case 'command_custom_color_required':
         return 'Луна отклонила цвет. Выберите пользовательский цвет через палитру «Свой цвет».';
+      case 'invalid_positions':
+      case 'positions_out_of_range':
+      case 'positions_require_gradient_palette':
+        return 'Позиции градиента должны быть тремя числами 0..255 вокруг кольца.';
+      case 'duplicate_gradient_positions':
+        return 'Расположение цветов не должно совпадать: выберите разные позиции.';
       case 'invalid_current_limit':
       case 'current_limit_out_of_range':
         return 'Лимит тока должен быть от 100 до 5000 мА.';
