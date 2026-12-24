@@ -84,6 +84,8 @@ static const Palette PALETTES[] = {
 
 static const uint8_t PALETTE_COUNT =
     static_cast<uint8_t>(sizeof(PALETTES) / sizeof(PALETTES[0]));
+// Индекс виртуальной палитры "custom" в PALETTE_IDS[] (после встроенных).
+static const uint8_t PALETTE_CUSTOM_INDEX = PALETTE_COUNT;
 
 inline float clamp01(float value) {
   if (value < 0.0f) return 0.0f;
@@ -131,16 +133,44 @@ inline Rgb rgbAddScaled(const Rgb& base, const Rgb& add, float k) {
           floatToByte((base.b + add.b * k) / 255.0f)};
 }
 
-// pos зацикливается: 0.0 и 1.0 — начало градиента.
+// Пользовательский цвет превращается в 4-ступенчатую палитру того же оттенка:
+// тёмный тон → средний → сам цвет → светлый блик. Приложение строит такую же
+// палитру для превью, поэтому формула должна совпадать с moon_catalog.dart.
+inline Palette makeCustomPalette(uint32_t rgb) {
+  Palette palette{};
+  const uint8_t r = static_cast<uint8_t>((rgb >> 16) & 0xFF);
+  const uint8_t g = static_cast<uint8_t>((rgb >> 8) & 0xFF);
+  const uint8_t b = static_cast<uint8_t>(rgb & 0xFF);
+  const Rgb base{r, g, b};
+  palette.stopCount = 4;
+  if (rgb == 0) {
+    palette.stops[0] = palette.stops[1] = palette.stops[2] =
+        palette.stops[3] = Rgb{0, 0, 0};
+    return palette;
+  }
+  palette.stops[0] = rgbScale(base, 0.16f);
+  palette.stops[1] = rgbScale(base, 0.52f);
+  palette.stops[2] = base;
+  palette.stops[3] = Rgb{
+      static_cast<uint8_t>(r + (255 - r) * 0.32f + 0.5f),
+      static_cast<uint8_t>(g + (255 - g) * 0.32f + 0.5f),
+      static_cast<uint8_t>(b + (255 - b) * 0.32f + 0.5f)};
+  return palette;
+}
+
+// pos зацикливается: 0.0 и 1.0 — одна и та же точка. Для замкнутого кольца
+// последний цвет плавно возвращается к первому, поэтому на стыке LED 81→0 нет
+// скачка градиента. Между соседними опорными цветами — smoothstep.
 inline Rgb samplePalette(const Palette& palette, float pos) {
   if (palette.stopCount <= 1) return palette.stops[0];
   const float wrapped = frac(pos);
-  const float scaled = wrapped * (palette.stopCount - 1);
+  const float scaled = wrapped * palette.stopCount;
   int index = static_cast<int>(scaled);
-  if (index >= palette.stopCount - 1) index = palette.stopCount - 2;
-  const float t = scaled - index;
+  if (index >= palette.stopCount) index = 0;
+  const float raw = scaled - floorf(scaled);
+  const float t = raw * raw * (3.0f - 2.0f * raw);
   const Rgb a = palette.stops[index];
-  const Rgb b = palette.stops[index + 1];
+  const Rgb b = palette.stops[(index + 1) % palette.stopCount];
   return {static_cast<uint8_t>(a.r + (b.r - a.r) * t + 0.5f),
           static_cast<uint8_t>(a.g + (b.g - a.g) * t + 0.5f),
           static_cast<uint8_t>(a.b + (b.b - a.b) * t + 0.5f)};
@@ -269,7 +299,7 @@ class EffectRenderer {
 
   static Rgb renderAurora(const Palette& palette, float p, float t) {
     const float curtain =
-        unitSin(p + 0.12f * sinf(6.28318530718f * (t * 0.08f + p * 1.3f)) +
+        unitSin(p + 0.12f * sinf(6.28318530718f * (t * 0.08f + p)) +
                 t * 0.05f);
     const float ripple =
         unitSin(p * 3.0f - t * 0.16f + 0.3f * unitSin(t * 0.06f + p));
@@ -295,7 +325,7 @@ class EffectRenderer {
     dark = dark * dark * (3.0f - 2.0f * dark);
     const float rimDelta = (d - edge * 0.86f) / 0.035f;
     const float rim = expf(-rimDelta * rimDelta);
-    const Rgb base = samplePalette(palette, p * 0.8f + 0.07f + t * 0.02f);
+    const Rgb base = samplePalette(palette, p + 0.07f + t * 0.02f);
     const Rgb halo = samplePalette(palette, 0.99f);
     return rgbAddScaled(rgbScale(base, 0.08f + 0.72f * dark), halo, rim);
   }

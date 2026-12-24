@@ -264,6 +264,16 @@ class MoonApi implements MoonApiClient {
         return 'Прошивка не знает такой режим или палитру. Проверьте версию приложения и прошивки.';
       case 'invalid_power':
       case 'invalid_palette':
+      case 'invalid_color':
+      case 'color_out_of_range':
+      case 'color_requires_custom_palette':
+      case 'invalid_command_color':
+      case 'command_color_requires_custom_palette':
+      case 'command_custom_color_required':
+        return 'Луна отклонила цвет. Выберите пользовательский цвет через палитру «Свой цвет».';
+      case 'invalid_current_limit':
+      case 'current_limit_out_of_range':
+        return 'Лимит тока должен быть от 100 до 5000 мА.';
       case 'invalid_command_power':
       case 'invalid_command_mode':
       case 'invalid_command_palette':

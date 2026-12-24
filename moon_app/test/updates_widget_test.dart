@@ -33,7 +33,7 @@ void main() {
         firmwareBytes: firmware,
       );
       final api = FakeMoonApi(status: makeStatus(version: '0.1.0'))
-        ..rebootVersionAfterUpload = '0.2.0';
+        ..rebootVersionAfterUpload = '0.3.0';
       final controller = await startedController(
         api: api,
         firmwareRestartPoll: const Duration(milliseconds: 5),
@@ -73,9 +73,9 @@ void main() {
         find.text('GitHub · hayatodzava/moon-illuminator'),
         findsOneWidget,
       );
-      // v0.2.0 — установленное приложение и доступная прошивка; ESP пока v0.1.0.
-      expect(find.text('v0.2.0'), findsNWidgets(2));
-      expect(find.text('v0.3.0'), findsAtLeastNWidgets(1));
+      // v0.3.0 — установленное приложение и доступная прошивка; ESP пока v0.1.0.
+      expect(find.text('v0.3.0'), findsNWidgets(2));
+      expect(find.text('v0.4.0'), findsAtLeastNWidgets(1));
       expect(find.text('v0.1.0'), findsOneWidget);
       expect(find.byKey(const Key('download-app-button')), findsOneWidget);
       expect(find.byKey(const Key('download-firmware-button')), findsOneWidget);
@@ -94,7 +94,7 @@ void main() {
       await tester.tap(find.byKey(const Key('download-app-button')));
       await tester.pump();
       expect(opened, hasLength(1));
-      expect(opened.single.path, endsWith('moon-app-0.3.0.apk'));
+      expect(opened.single.path, endsWith('moon-app-0.4.0.apk'));
 
       // Шаг 1: скачиваем прошивку в память телефона.
       await tester.runAsync(updates.downloadFirmwareToPhone);
@@ -123,14 +123,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.uploadFirmwareCalls, 1);
       expect(api.uploadedFirmwareBytes, firmware);
-      expect(api.uploadedFirmwareName, 'moon-controller-0.2.0.bin');
-      expect(controller.status!.version, '0.2.0');
+      expect(api.uploadedFirmwareName, 'moon-controller-0.3.0.bin');
+      expect(controller.status!.version, '0.3.0');
       expect(controller.isOnline, isTrue);
       expect(updates.uploadSuccess, isTrue);
       expect(updates.uploading, isFalse);
       expect(updates.uploadError, isNull);
       expect(
-        find.textContaining('Прошивка лампы обновлена до v0.2.0'),
+        find.textContaining('Прошивка лампы обновлена до v0.3.0'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('upload-firmware-button')), findsNothing);
@@ -142,7 +142,7 @@ void main() {
     (tester) async {
       _usePhoneView(tester);
       final api = FakeMoonApi(
-        status: makeStatus(version: '0.2.0', wifiProvisioned: true),
+        status: makeStatus(version: '0.3.0', wifiProvisioned: true),
       );
       final discovery = FakeDiscoveryService();
       final controller = await startedController(

@@ -3,18 +3,6 @@ import 'dart:convert';
 import 'moon_catalog.dart';
 
 const int kMaxCommands = 24;
-const int kAllDaysMask = 0x7f;
-
-const List<String> kShortDayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const List<String> kFullDayNames = [
-  'Понедельник',
-  'Вторник',
-  'Среда',
-  'Четверг',
-  'Пятница',
-  'Суббота',
-  'Воскресенье',
-];
 
 /// Минуты от полуночи -> «ЧЧ:ММ».
 String formatMinutes(int minuteOfDay) {
@@ -23,69 +11,67 @@ String formatMinutes(int minuteOfDay) {
   return '$hours:$minutes';
 }
 
-/// Бит 0 — понедельник, ..., бит 6 — воскресенье.
-String daysMaskLabel(int mask) {
-  if (mask == 0) return 'Дни не выбраны';
-  if (mask == kAllDaysMask) return 'Ежедневно';
-  if (mask == 0x1f) return 'По будням';
-  if (mask == 0x60) return 'По выходным';
-  final selected = <String>[];
-  for (var day = 0; day < 7; day++) {
-    if ((mask & (1 << day)) != 0) selected.add(kShortDayNames[day]);
-  }
-  if (selected.length == 1) {
-    return kFullDayNames[kShortDayNames.indexOf(selected.single)];
-  }
-  return selected.join(', ');
+/// Шкала расписания с шагом 5 минут. Шаг 0 — 00:00–00:04, шаг 108 — 09:00–09:04,
+/// последний шаг 287 — 23:55–23:59. Команда на 20:01 показывается в шаге 20:00.
+const int kScheduleStepMinutes = 5;
+const int kScheduleStepsPerDay = 1440 ~/ kScheduleStepMinutes;
+
+int scheduleStepForMinute(int minuteOfDay) =>
+    (minuteOfDay.clamp(0, 1439)) ~/ kScheduleStepMinutes;
+
+int scheduleStepStartMinute(int step) =>
+    step.clamp(0, kScheduleStepsPerDay - 1) * kScheduleStepMinutes;
+
+int scheduleStepEndMinute(int step) {
+  final end = scheduleStepStartMinute(step) + kScheduleStepMinutes - 1;
+  return end >= 1440 ? 1439 : end;
 }
 
-/// Команда расписания. Все параметры света, кроме id/времени/дней, —
-/// необязательные: null означает «не изменять».
+String formatScheduleStepRange(int step) =>
+    '${formatMinutes(scheduleStepStartMinute(step))}–${formatMinutes(scheduleStepEndMinute(step))}';
+
+/// Команда ежедневного расписания на 24 часа. Все параметры света, кроме
+/// id/времени, необязательные: null означает «не изменять».
 class ScheduleCommand {
   const ScheduleCommand({
     required this.id,
     required this.minuteOfDay,
-    required this.daysMask,
-    required this.enabled,
     this.power,
     this.mode,
     this.brightness,
     this.palette,
+    this.color,
     this.speed,
   });
 
   factory ScheduleCommand.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
     final minuteOfDay = json['minuteOfDay'];
-    final daysMask = json['daysMask'];
-    final enabled = json['enabled'];
-    if (id is! int ||
-        minuteOfDay is! int ||
-        daysMask is! int ||
-        enabled is! bool) {
+    if (id is! int || minuteOfDay is! int) {
       throw const FormatException('Некорректные обязательные поля команды');
     }
     final power = json['power'];
     final mode = json['mode'];
     final brightness = json['brightness'];
     final palette = json['palette'];
+    final color = json['color'];
     final speed = json['speed'];
     if ((power != null && power is! bool) ||
         (mode != null && mode is! String) ||
         (brightness != null && brightness is! int) ||
         (palette != null && palette is! String) ||
+        (color != null && color is! int) ||
         (speed != null && speed is! int)) {
       throw const FormatException('Некорректные параметры команды');
     }
     return ScheduleCommand(
       id: id,
       minuteOfDay: minuteOfDay,
-      daysMask: daysMask,
-      enabled: enabled,
       power: power as bool?,
       mode: mode as String?,
       brightness: brightness as int?,
       palette: palette as String?,
+      color: color as int?,
       speed: speed as int?,
     );
   }
@@ -94,10 +80,6 @@ class ScheduleCommand {
 
   /// Минуты от полуночи: 0..1439 (09:00 = 540).
   final int minuteOfDay;
-
-  /// Бит 0 — понедельник, ..., бит 6 — воскресенье.
-  final int daysMask;
-  final bool enabled;
 
   /// true — включить, false — выключить, null — не изменять питание.
   final bool? power;
@@ -111,6 +93,9 @@ class ScheduleCommand {
   /// Идентификатор палитры (например, amber), null — не изменять цвет.
   final String? palette;
 
+  /// 0xRRGGBB для пользовательского цвета; идёт вместе с palette == 'custom'.
+  final int? color;
+
   /// 1..100, null — не изменять скорость анимации.
   final int? speed;
 
@@ -119,15 +104,13 @@ class ScheduleCommand {
       mode != null ||
       brightness != null ||
       palette != null ||
+      color != null ||
       speed != null;
 
   String? get validationError {
     if (id < 1 || id > 65535) return 'Некорректный идентификатор команды.';
     if (minuteOfDay < 0 || minuteOfDay >= 1440) {
       return 'Некорректное время команды.';
-    }
-    if (daysMask < 1 || daysMask > kAllDaysMask) {
-      return 'Выберите хотя бы один день недели.';
     }
     if (!changesAnything) {
       return 'Выберите хотя бы один параметр: команда не должна быть пустой.';
@@ -144,15 +127,21 @@ class ScheduleCommand {
     if (palette != null && !isKnownPalette(palette!)) {
       return 'Неизвестная палитра.';
     }
+    if (color != null && (color! < 0 || color! > 0xFFFFFF)) {
+      return 'Цвет должен быть в диапазоне #000000…#FFFFFF.';
+    }
+    if (color != null && palette != null && palette != kCustomPaletteId) {
+      return 'Пользовательский цвет нельзя сочетать со встроенной палитрой.';
+    }
+    if (palette == kCustomPaletteId && color == null) {
+      return 'Для палитры «Свой цвет» выберите цвет.';
+    }
     return null;
   }
 
   bool get isValid => validationError == null;
 
-  bool get crossesMidnight => false;
-
   String get timeLabel => formatMinutes(minuteOfDay);
-  String get daysLabel => daysMaskLabel(daysMask);
 
   /// Короткие подписи изменяемых полей для карточек и редактора.
   List<String> get changeLabels {
@@ -162,28 +151,29 @@ class ScheduleCommand {
     }
     if (brightness != null) labels.add('Яркость $brightness%');
     if (mode != null) labels.add(effectFor(mode).title);
-    if (palette != null) labels.add('Палитра «${paletteFor(palette).title}»');
+    if (palette == kCustomPaletteId) {
+      labels.add('Свой цвет ${colorToHex(color ?? kDefaultCustomColor)}');
+    } else if (palette != null) {
+      labels.add('Палитра «${paletteFor(palette).title}»');
+    } else if (color != null) {
+      labels.add('Свой цвет ${colorToHex(color!)}');
+    }
     if (speed != null) labels.add('Скорость $speed%');
     return labels;
   }
 
   String get summaryLabel => changeLabels.join(' · ');
 
-  bool appliesAt(int weekdayMonday0, int minuteOfDay) {
-    return enabled &&
-        minuteOfDay == this.minuteOfDay &&
-        ((daysMask >> weekdayMonday0) & 1) != 0;
-  }
+  bool appliesAt(int minuteOfDay) => minuteOfDay == this.minuteOfDay;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'minuteOfDay': minuteOfDay,
-    'daysMask': daysMask,
-    'enabled': enabled,
     if (power != null) 'power': power,
     if (mode != null) 'mode': mode,
     if (brightness != null) 'brightness': brightness,
     if (palette != null) 'palette': palette,
+    if (color != null) 'color': color,
     if (speed != null) 'speed': speed,
   };
 
@@ -192,12 +182,11 @@ class ScheduleCommand {
     return other is ScheduleCommand &&
         other.id == id &&
         other.minuteOfDay == minuteOfDay &&
-        other.daysMask == daysMask &&
-        other.enabled == enabled &&
         other.power == power &&
         other.mode == mode &&
         other.brightness == brightness &&
         other.palette == palette &&
+        other.color == color &&
         other.speed == speed;
   }
 
@@ -205,18 +194,17 @@ class ScheduleCommand {
   int get hashCode => Object.hash(
     id,
     minuteOfDay,
-    daysMask,
-    enabled,
     power,
     mode,
     brightness,
     palette,
+    color,
     speed,
   );
 
   @override
   String toString() =>
-      'ScheduleCommand($id, $timeLabel, $daysLabel, '
+      'ScheduleCommand($id, $timeLabel, '
       '${summaryLabel.isEmpty ? 'пусто' : summaryLabel})';
 }
 
@@ -227,6 +215,8 @@ class LightPatch {
     this.brightness,
     this.mode,
     this.palette,
+    this.color,
+    this.currentLimitMa,
     this.speed,
   });
 
@@ -234,6 +224,8 @@ class LightPatch {
   final int? brightness;
   final String? mode;
   final String? palette;
+  final int? color;
+  final int? currentLimitMa;
   final int? speed;
 
   bool get isEmpty =>
@@ -241,6 +233,8 @@ class LightPatch {
       brightness == null &&
       mode == null &&
       palette == null &&
+      color == null &&
+      currentLimitMa == null &&
       speed == null;
 
   Map<String, dynamic> toJson() => {
@@ -248,6 +242,8 @@ class LightPatch {
     if (brightness != null) 'brightness': brightness,
     if (mode != null) 'mode': mode,
     if (palette != null) 'palette': palette,
+    if (color != null) 'color': color,
+    if (currentLimitMa != null) 'currentLimitMa': currentLimitMa,
     if (speed != null) 'speed': speed,
   };
 }
@@ -335,6 +331,9 @@ class DeviceStatus {
     required this.brightness,
     required this.mode,
     required this.palette,
+    this.customColor = kDefaultCustomColor,
+    this.currentLimitMa = 1800,
+    this.powerLimited = false,
     required this.speed,
     required this.outputOn,
     required this.effectiveBrightness,
@@ -371,6 +370,15 @@ class DeviceStatus {
       throw const FormatException('Это не светильник «Луна»');
     }
     final temperatureRaw = json['temperature'];
+    final colorRaw = json['color'];
+    final int customColor = colorRaw is int
+        ? colorRaw & 0xFFFFFF
+        : kDefaultCustomColor;
+    final limitRaw = json['currentLimitMa'];
+    final int currentLimitMa = limitRaw is num ? limitRaw.toInt() : 1800;
+    if (currentLimitMa < 100 || currentLimitMa > 5000) {
+      throw const FormatException('Лимит тока вне диапазона 100..5000 мА');
+    }
     final int ledCount = require<int>('ledCount');
     final int brightness = require<int>('brightness');
     final int speed = require<int>('speed');
@@ -389,6 +397,9 @@ class DeviceStatus {
       brightness: brightness,
       mode: require<String>('mode'),
       palette: require<String>('palette'),
+      customColor: customColor,
+      currentLimitMa: currentLimitMa,
+      powerLimited: json['powerLimited'] == true,
       speed: speed,
       outputOn: require<bool>('outputOn'),
       effectiveBrightness: require<int>('effectiveBrightness'),
@@ -419,6 +430,9 @@ class DeviceStatus {
   final int brightness;
   final String mode;
   final String palette;
+  final int customColor;
+  final int currentLimitMa;
+  final bool powerLimited;
   final int speed;
   final bool outputOn;
   final int effectiveBrightness;
@@ -453,6 +467,9 @@ class DeviceStatus {
       brightness: brightness,
       mode: mode,
       palette: palette,
+      customColor: customColor,
+      currentLimitMa: currentLimitMa,
+      powerLimited: powerLimited,
       speed: speed,
       outputOn: outputOn,
       effectiveBrightness: effectiveBrightness,

@@ -17,11 +17,11 @@
 
 ```json
 {
-  "version": "0.2.0",
-  "file": "moon-controller-0.2.0.bin",
-  "sha256": "4c596ab14c1ec614cdb92f8e2ac3a29128e9d7e8592145aa7bc6055998c28cf2",
-  "size": 407312,
-  "notes": "82 светодиода, комнатный датчик, забывание Wi‑Fi, OTA из приложения."
+  "version": "0.3.0",
+  "file": "moon-controller-0.3.0.bin",
+  "sha256": "d17949ce6b6a06d89473b52d0fa0c6f4ea7f93d2df86bd61d2772349c64ea2f5",
+  "size": 409600,
+  "notes": "Свой цвет, плавный градиент кольца, лимит тока, поиск ламп в LAN, компактное расписание на 24 часа."
 }
 ```
 
@@ -34,27 +34,26 @@
 
 1. **Поднять версии.**
    - прошивка: `FIRMWARE_VERSION` в `moon_controller/config.h`;
-   - приложение: `version:` в `moon_app/pubspec.yaml` (например `0.3.0+3`) и
+   - приложение: `version:` в `moon_app/pubspec.yaml` (например `0.4.0+4`) и
      `kAppVersion`/`kAppBuild` в `moon_app/lib/app_info.dart` — тест
      `app_info_test` в `updater_test.dart` следит за совпадением;
    - при необходимости обновить заметки в `README.md`.
 2. **Собрать и проверить прошивку.**
 
    ```powershell
-   $arduino = "$env:LOCALAPPDATA\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
-   & $arduino compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --build-path .tools/build_moon moon/moon_controller
-   .\moon\moon_controller\tests\run_tests.cmd
-   Copy-Item .tools\build_moon\moon_controller.ino.bin moon\moon_controller\dist\moon-controller-0.2.0.bin -Force
+   arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --build-path .tools/build_moon moon_controller
+   .\moon_controller\tests\run_tests.cmd
+   Copy-Item .tools\build_moon\moon_controller.ino.bin moon_controller\dist\moon-controller-0.3.0.bin -Force
    ```
 
 3. **Собрать и проверить приложение.**
 
    ```powershell
-   cd moon\moon_app
-   E:\sdk\flutter\bin\flutter.bat analyze
-   E:\sdk\flutter\bin\flutter.bat test
-   E:\sdk\flutter\bin\flutter.bat build apk --release
-   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\moon-app-0.2.0.apk -Force
+   cd moon_app
+   flutter analyze
+   flutter test
+   flutter build apk --release
+   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\moon-app-0.3.0.apk -Force
    ```
 
    Новые зависимости проверять на отсутствие `jni`: `path_provider_android`
@@ -65,9 +64,9 @@
    регистре, размер в байтах):
 
    ```powershell
-   Get-FileHash moon\moon_controller\dist\moon-controller-0.2.0.bin -Algorithm SHA256
-   Get-FileHash moon\moon_app\dist\moon-app-0.2.0.apk -Algorithm SHA256
-   (Get-Item moon\moon_controller\dist\moon-controller-0.2.0.bin).Length
+   Get-FileHash moon_controller\dist\moon-controller-0.3.0.bin -Algorithm SHA256
+   Get-FileHash moon_app\dist\moon-app-0.3.0.apk -Algorithm SHA256
+   (Get-Item moon_controller\dist\moon-controller-0.3.0.bin).Length
    ```
 
 5. **Закоммитить исходники и поставить тег** `vX.Y.Z`, затем запушить ветку и
@@ -76,9 +75,9 @@
    лежат файлы):
 
    ```powershell
-   gh release create v0.2.0 --repo hayatodzava/moon-illuminator `
-     --title "Луна v0.2.0" --notes-file RELEASE_NOTES.md `
-     moon-app-0.2.0.apk moon-controller-0.2.0.bin firmware.json
+   gh release create v0.3.0 --repo hayatodzava/moon-illuminator `
+     --title "Луна v0.3.0" --notes-file RELEASE_NOTES.md `
+     moon-app-0.3.0.apk moon-controller-0.3.0.bin firmware.json
    ```
 
    Проверить, что релиз не черновик и не «pre-release», а `releases/latest`
@@ -109,6 +108,6 @@
   прошейте вручную.
 - **Репозиторий с исходниками.** На GitHub публикуется содержимое папки `moon/`
   (её корень): `moon_controller/`, `moon_app/`, `docs/`, README, этот файл.
-  Торшер из локального `esp-projects/torcher/` в публичный репозиторий Луны не
-  входит. Локальные `dist/`, `.tools/`, `secrets.h*, ota_secrets.h`, `AGENTS.md`,
+  Другие проекты в публичный репозиторий Луны не входят.
+  Локальные `dist/`, `.tools/`, `*.local.*`, `AGENTS.md`,
   `build/` и `.dart_tool/` не коммитить.

@@ -6,9 +6,9 @@ import '../models.dart';
 import '../moon_catalog.dart';
 import 'command_editor_screen.dart';
 
-/// Расписание: вертикальная шкала 00:00–23:59 и немодальное мини-меню снизу.
-/// Панель снизу — обычный элемент Stack, без modal barrier: шкала остаётся
-/// доступной для прокрутки и нажатий, пока меню открыто.
+/// Расписание на 24 часа: компактная шкала с шагом 5 минут и немодальное
+/// мини-меню снизу. Выбор шага 20:00 показывает команды 20:00–20:04; точное
+/// время внутри пятиминутки задаётся в редакторе (например, 20:01).
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key, required this.controller});
 
@@ -19,17 +19,17 @@ class ScheduleScreen extends StatefulWidget {
 }
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
-  static const double pxPerMinute = 7.0;
-  static const double topPad = 28.0;
+  static const double stepHeight = 18.0;
+  static const double topPad = 26.0;
   static const double _maxPanelFraction = 0.36;
 
   final ScrollController _scrollController = ScrollController();
-  int? _selectedMinute;
+  int? _selectedStep;
   bool _initialScrollDone = false;
 
   MoonController get _controller => widget.controller;
 
-  double get _timelineHeight => topPad * 2 + 1440 * pxPerMinute;
+  double get _timelineHeight => topPad * 2 + kScheduleStepsPerDay * stepHeight;
 
   @override
   void initState() {
@@ -45,8 +45,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final statusMinute = _controller.status?.currentMinuteOfDay;
     final phone = DateTime.now();
     final minute = statusMinute ?? (phone.hour * 60 + phone.minute);
+    final step = scheduleStepForMinute(minute);
     final viewport = _scrollController.position.viewportDimension;
-    final target = (topPad + minute * pxPerMinute - viewport * 0.31)
+    final target = (topPad + step * stepHeight - viewport * 0.31)
         .clamp(0.0, _scrollController.position.maxScrollExtent)
         .toDouble();
     _scrollController.jumpTo(target);
@@ -58,32 +59,34 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     super.dispose();
   }
 
-  void _selectMinute(int minute) {
-    final clamped = minute.clamp(0, 1439);
-    setState(() => _selectedMinute = clamped);
+  void _selectStep(int step) {
+    setState(() => _selectedStep = step.clamp(0, kScheduleStepsPerDay - 1));
   }
 
   void _closePanel() {
-    setState(() => _selectedMinute = null);
+    setState(() => _selectedStep = null);
   }
 
-  Future<void> _openEditor({int? minute, ScheduleCommand? command}) async {
+  Future<void> _openEditor({
+    int? initialMinute,
+    ScheduleCommand? command,
+  }) async {
     if (!_controller.isOnline || _controller.scheduleBusy) return;
     FocusManager.instance.primaryFocus?.unfocus();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CommandEditorScreen(
           controller: _controller,
-          initialMinute: command?.minuteOfDay ?? minute ?? 9 * 60,
+          initialMinute: command?.minuteOfDay ?? initialMinute ?? 9 * 60,
           command: command,
         ),
       ),
     );
   }
 
-  List<ScheduleCommand> _commandsAt(int minute) {
+  List<ScheduleCommand> _commandsAtStep(int step) {
     return _controller.commands
-        .where((command) => command.minuteOfDay == minute)
+        .where((command) => scheduleStepForMinute(command.minuteOfDay) == step)
         .toList(growable: false);
   }
 
@@ -94,7 +97,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       builder: (context, _) {
         final status = _controller.status;
         final online = _controller.isOnline;
-        final selected = _selectedMinute;
+        final selected = _selectedStep;
         final screenHeight = MediaQuery.sizeOf(context).height;
         final panelMaxHeight = screenHeight * _maxPanelFraction;
         return Scaffold(
@@ -128,7 +131,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 status != null && status.timeSynced
-                                    ? 'Сейчас ${status.clockLabel} · ${status.dateLabel} · ${status.timezone}'
+                                    ? 'Сейчас ${status.clockLabel} · ${status.dateLabel} · ежедневно, 24 часа'
                                     : 'Время светильника ещё не синхронизировано',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -144,7 +147,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+                    padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -159,11 +162,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         const SizedBox(width: 7),
                         Expanded(
                           child: Text(
-                            'Нажмите на время на шкале — снизу откроется меню этого часа. Оно не блокирует шкалу: можно листать и сразу выбирать другое время.',
+                            'Шкала с шагом 5 минут: выбор 20:00 показывает команды 20:00–20:04, последний интервал — 23:55–23:59. В редакторе можно задать любую минуту, например 20:01. Меню снизу не блокирует шкалу.',
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                   color: AppColors.textMuted,
-                                  fontSize: 11.6,
+                                  fontSize: 11.4,
                                   height: 1.36,
                                 ),
                           ),
@@ -184,6 +187,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         final bottomInset = selected == null
                             ? 28.0
                             : panelMaxHeight + 34.0;
+                        final defaultPaletteId = status?.palette ?? 'amber';
+                        final defaultColor =
+                            status?.customColor ?? kDefaultCustomColor;
                         return Stack(
                           children: [
                             Positioned.fill(
@@ -196,13 +202,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                   key: const Key('schedule-timeline'),
                                   behavior: HitTestBehavior.opaque,
                                   onTapDown: (details) {
-                                    final minute =
+                                    final step =
                                         ((details.localPosition.dy - topPad) /
-                                                pxPerMinute)
+                                                stepHeight)
                                             .floor()
-                                            .clamp(0, 1439)
+                                            .clamp(0, kScheduleStepsPerDay - 1)
                                             .toInt();
-                                    _selectMinute(minute);
+                                    _selectStep(step);
                                   },
                                   child: SizedBox(
                                     width: constraints.maxWidth,
@@ -210,8 +216,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                     child: CustomPaint(
                                       painter: _TimelinePainter(
                                         commands: _controller.commands,
-                                        selectedMinute: selected,
+                                        selectedStep: selected,
                                         nowMinute: status?.currentMinuteOfDay,
+                                        defaultPaletteId: defaultPaletteId,
+                                        defaultColor: defaultColor,
                                       ),
                                     ),
                                   ),
@@ -225,19 +233,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                 bottom: 10,
                                 child: _MinutePanel(
                                   key: const Key('minute-panel'),
-                                  minute: selected,
-                                  commands: _commandsAt(selected),
+                                  step: selected,
+                                  commands: _commandsAtStep(selected),
                                   canEdit: online && !_controller.scheduleBusy,
                                   online: online,
                                   busy: _controller.scheduleBusy,
                                   maxHeight: panelMaxHeight,
-                                  defaultPaletteId: status?.palette,
+                                  defaultPaletteId: defaultPaletteId,
+                                  defaultColor: defaultColor,
                                   onClose: _closePanel,
-                                  onAdd: () => _openEditor(minute: selected),
-                                  onEdit: (command) => _openEditor(
-                                    minute: selected,
-                                    command: command,
+                                  onAdd: () => _openEditor(
+                                    initialMinute: scheduleStepStartMinute(
+                                      selected,
+                                    ),
                                   ),
+                                  onEdit: (command) =>
+                                      _openEditor(command: command),
                                 ),
                               ),
                           ],
@@ -365,40 +376,41 @@ class _InlineError extends StatelessWidget {
 class _MinutePanel extends StatelessWidget {
   const _MinutePanel({
     super.key,
-    required this.minute,
+    required this.step,
     required this.commands,
     required this.canEdit,
     required this.online,
     required this.busy,
     required this.maxHeight,
     required this.defaultPaletteId,
+    required this.defaultColor,
     required this.onClose,
     required this.onAdd,
     required this.onEdit,
   });
 
-  final int minute;
+  final int step;
   final List<ScheduleCommand> commands;
   final bool canEdit;
   final bool online;
   final bool busy;
   final double maxHeight;
-  final String? defaultPaletteId;
+  final String defaultPaletteId;
+  final int defaultColor;
   final VoidCallback onClose;
   final VoidCallback onAdd;
   final ValueChanged<ScheduleCommand> onEdit;
 
   String get _countLabel {
-    if (commands.isEmpty) return 'На это время команд пока нет';
+    if (commands.isEmpty) return 'На этот интервал команд пока нет';
     final n = commands.length;
     final word = n == 1 ? 'команда' : (n >= 2 && n <= 4 ? 'команды' : 'команд');
-    return '$n $word на это время';
+    return '$n $word · ${formatScheduleStepRange(step)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    // Focus(canRequestFocus:false, descendantsAreFocusable:false) не даёт
-    // мини-меню перехватить фокус у шкалы/полей ввода при открытии.
+    // Мини-меню не перехватывает фокус у шкалы/полей при открытии.
     return Focus(
       canRequestFocus: false,
       descendantsAreFocusable: false,
@@ -453,7 +465,7 @@ class _MinutePanel extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            formatMinutes(minute),
+                            formatScheduleStepRange(step),
                             style: Theme.of(context).textTheme.headlineSmall
                                 ?.copyWith(
                                   fontSize: 24,
@@ -484,7 +496,7 @@ class _MinutePanel extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(2, 13, 4, 12),
                     child: Text(
-                      'Добавьте команду — например, включить тёплое дыхание луны или сменить палитру. Всё, что не выбрано в команде, останется без изменений.',
+                      'Добавьте команду на ${formatScheduleStepRange(step)}. Её время можно вручную изменить на любую минуту, например ${formatMinutes((scheduleStepStartMinute(step) + 1) % 1440)}. Всё, что не выбрано в команде, останется без изменений.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: AppColors.textMuted,
                         fontSize: 12,
@@ -503,6 +515,7 @@ class _MinutePanel extends StatelessWidget {
                             _CommandCard(
                               command: commands[i],
                               defaultPaletteId: defaultPaletteId,
+                              defaultColor: defaultColor,
                               enabled: canEdit,
                               onTap: () => onEdit(commands[i]),
                             ),
@@ -552,94 +565,92 @@ class _CommandCard extends StatelessWidget {
   const _CommandCard({
     required this.command,
     required this.defaultPaletteId,
+    required this.defaultColor,
     required this.enabled,
     required this.onTap,
   });
 
   final ScheduleCommand command;
-  final String? defaultPaletteId;
+  final String defaultPaletteId;
+  final int defaultColor;
   final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final palette = paletteFor(command.palette ?? defaultPaletteId);
+    final palette = paletteForStatus(
+      command.palette ?? defaultPaletteId,
+      command.color ?? defaultColor,
+    );
     final effect = effectFor(command.mode);
-    return Opacity(
-      opacity: command.enabled ? 1 : 0.58,
-      child: Material(
-        color: AppColors.surface.withValues(alpha: 0.88),
+    return Material(
+      color: AppColors.surface.withValues(alpha: 0.88),
+      borderRadius: BorderRadius.circular(17),
+      child: InkWell(
+        key: Key('edit-command-${command.id}'),
+        onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(17),
-        child: InkWell(
-          key: Key('edit-command-${command.id}'),
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(17),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(17),
-              border: Border.all(color: AppColors.outline),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    gradient: paletteGradient(palette),
-                  ),
-                  child: Icon(
-                    command.mode != null
-                        ? effect.icon
-                        : Icons.auto_awesome_rounded,
-                    size: 19,
-                    color: Colors.white,
-                    shadows: const [
-                      Shadow(color: Color(0x99000000), blurRadius: 5),
-                    ],
-                  ),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: AppColors.outline),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  gradient: paletteGradient(palette),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        command.summaryLabel,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 12.9,
-                          fontWeight: FontWeight.w600,
-                          height: 1.33,
-                        ),
+                child: Icon(
+                  command.mode != null
+                      ? effect.icon
+                      : Icons.auto_awesome_rounded,
+                  size: 19,
+                  color: Colors.white,
+                  shadows: const [
+                    Shadow(color: Color(0x99000000), blurRadius: 5),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      command.summaryLabel,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 12.9,
+                        fontWeight: FontWeight.w600,
+                        height: 1.33,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        command.enabled
-                            ? command.daysLabel
-                            : '${command.daysLabel} · выключена',
-                        style: TextStyle(
-                          color: command.enabled
-                              ? AppColors.textMuted
-                              : AppColors.warning,
-                          fontSize: 11.1,
-                        ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${command.timeLabel} · ежедневно',
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 11.1,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 5),
-                Icon(
-                  enabled ? Icons.edit_rounded : Icons.lock_outline_rounded,
-                  size: 17,
-                  color: AppColors.textMuted,
-                ),
-                const SizedBox(width: 2),
-              ],
-            ),
+              ),
+              const SizedBox(width: 5),
+              Icon(
+                enabled ? Icons.edit_rounded : Icons.lock_outline_rounded,
+                size: 17,
+                color: AppColors.textMuted,
+              ),
+              const SizedBox(width: 2),
+            ],
           ),
         ),
       ),
@@ -650,20 +661,24 @@ class _CommandCard extends StatelessWidget {
 class _TimelinePainter extends CustomPainter {
   const _TimelinePainter({
     required this.commands,
-    required this.selectedMinute,
+    required this.selectedStep,
     required this.nowMinute,
+    required this.defaultPaletteId,
+    required this.defaultColor,
   });
 
   final List<ScheduleCommand> commands;
-  final int? selectedMinute;
+  final int? selectedStep;
   final int? nowMinute;
+  final String defaultPaletteId;
+  final int defaultColor;
 
-  static const double _px = _ScheduleScreenState.pxPerMinute;
+  static const double _stepHeight = _ScheduleScreenState.stepHeight;
   static const double _top = _ScheduleScreenState.topPad;
   static const double _railX = 67.0;
   static const double _labelRight = 57.0;
 
-  double _y(int minute) => _top + minute * _px;
+  double _yStep(int step) => _top + step * _stepHeight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -677,54 +692,47 @@ class _TimelinePainter extends CustomPainter {
     );
     final railRect = Rect.fromLTRB(
       _railX - 0.75,
-      _y(0),
+      _yStep(0),
       _railX + 0.75,
-      _y(1439),
+      _yStep(kScheduleStepsPerDay - 1) + _stepHeight / 2,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(railRect, const Radius.circular(2)),
       Paint()..color = AppColors.outline.withValues(alpha: 0.9),
     );
 
-    // Деления по минутам и более заметные линии часов.
-    final minuteTick = Paint()
-      ..color = AppColors.outline.withValues(alpha: 0.40)
-      ..strokeWidth = 1;
     final fiveMinuteTick = Paint()
-      ..color = AppColors.outlineBright.withValues(alpha: 0.66)
+      ..color = AppColors.outline.withValues(alpha: 0.46)
+      ..strokeWidth = 1;
+    final quarterHourTick = Paint()
+      ..color = AppColors.outlineBright.withValues(alpha: 0.62)
       ..strokeWidth = 1;
     final hourTick = Paint()
-      ..color = AppColors.outlineBright.withValues(alpha: 0.75)
+      ..color = AppColors.outlineBright.withValues(alpha: 0.78)
       ..strokeWidth = 1.15;
     final hourGrid = Paint()
       ..color = AppColors.outline.withValues(alpha: 0.34)
       ..strokeWidth = 1;
-    for (var minute = 0; minute < 1440; minute++) {
-      final y = _y(minute);
-      if (minute % 60 == 0) {
+    for (var step = 0; step < kScheduleStepsPerDay; step++) {
+      final y = _yStep(step);
+      if (step % 12 == 0) {
         canvas.drawLine(
           Offset(_railX - 5, y),
           Offset(size.width - 10, y),
           hourGrid,
         );
         canvas.drawLine(Offset(_railX - 7, y), Offset(_railX + 7, y), hourTick);
-      } else if (minute % 15 == 0) {
+      } else if (step % 3 == 0) {
         canvas.drawLine(
-          Offset(_railX - 4.5, y),
-          Offset(_railX + 4.5, y),
-          fiveMinuteTick,
-        );
-      } else if (minute % 5 == 0) {
-        canvas.drawLine(
-          Offset(_railX - 3, y),
-          Offset(_railX + 3, y),
-          fiveMinuteTick,
+          Offset(_railX - 4, y),
+          Offset(_railX + 4, y),
+          quarterHourTick,
         );
       } else {
         canvas.drawLine(
-          Offset(_railX - 1.4, y),
-          Offset(_railX + 0.4, y),
-          minuteTick,
+          Offset(_railX - 2.2, y),
+          Offset(_railX + 2.2, y),
+          fiveMinuteTick,
         );
       }
     }
@@ -733,7 +741,7 @@ class _TimelinePainter extends CustomPainter {
       _paintText(
         canvas,
         '${hour.toString().padLeft(2, '0')}:00',
-        Offset(_labelRight, _y(hour * 60)),
+        Offset(_labelRight, _yStep(hour * 12)),
         labelStyle,
         alignRight: true,
         centerVertically: true,
@@ -742,17 +750,20 @@ class _TimelinePainter extends CustomPainter {
     _paintText(
       canvas,
       '23:59',
-      Offset(_labelRight, _y(1439)),
+      Offset(
+        _labelRight,
+        _yStep(kScheduleStepsPerDay - 1) + _stepHeight * 0.35,
+      ),
       labelStyle.copyWith(fontSize: 10.8, color: AppColors.textMuted),
       alignRight: true,
       centerVertically: true,
     );
 
-    if (selectedMinute != null) {
-      final y = _y(selectedMinute!);
+    if (selectedStep != null) {
+      final y = _yStep(selectedStep!);
       final band = RRect.fromRectAndRadius(
-        Rect.fromLTRB(_railX + 17, y - 14, size.width - 9, y + 14),
-        const Radius.circular(12),
+        Rect.fromLTRB(_railX + 17, y - 8, size.width - 9, y + 8),
+        const Radius.circular(9),
       );
       canvas.drawRRect(
         band,
@@ -767,52 +778,55 @@ class _TimelinePainter extends CustomPainter {
       );
       canvas.drawCircle(
         Offset(_railX, y),
-        9.5,
+        7.8,
         Paint()
           ..color = AppColors.moon.withValues(alpha: 0.20)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
       canvas.drawCircle(
         Offset(_railX, y),
-        5.4,
+        4.4,
         Paint()..color = AppColors.moon,
       );
     }
 
-    // Маркеры существующих команд: один узел на минуту с числом команд.
+    // Маркеры команд магнитоятся к шагу 5 минут: команда 20:01 показывается
+    // на узле 20:00 (вместе с 20:00–20:04). Один узел на пятиминутку.
     var index = 0;
     while (index < commands.length) {
-      final minute = commands[index].minuteOfDay;
+      final step = scheduleStepForMinute(commands[index].minuteOfDay);
       var end = index + 1;
-      while (end < commands.length && commands[end].minuteOfDay == minute) {
+      while (end < commands.length &&
+          scheduleStepForMinute(commands[end].minuteOfDay) == step) {
         end++;
       }
       final group = commands.sublist(index, end);
-      final firstEnabled = group.where((command) => command.enabled).toList();
-      final color = firstEnabled.isEmpty
-          ? AppColors.textMuted
-          : paletteFor(firstEnabled.first.palette).lightColor;
-      final point = Offset(_railX, _y(minute));
-      canvas.drawCircle(point, 8.3, Paint()..color = AppColors.surface);
+      final first = group.first;
+      final color = paletteForStatus(
+        first.palette ?? defaultPaletteId,
+        first.color ?? defaultColor,
+      ).lightColor;
+      final point = Offset(_railX, _yStep(step));
+      canvas.drawCircle(point, 7.2, Paint()..color = AppColors.surface);
       canvas.drawCircle(
         point,
-        8.3,
+        7.2,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.3
-          ..color = color.withValues(alpha: firstEnabled.isEmpty ? 0.62 : 0.95),
+          ..strokeWidth = 1.2
+          ..color = color.withValues(alpha: 0.95),
       );
-      canvas.drawCircle(point, 4.4, Paint()..color = color);
+      canvas.drawCircle(point, 3.7, Paint()..color = color);
       if (group.length > 1) {
-        final badgeCenter = point.translate(11, -9);
+        final badgeCenter = point.translate(10, -7);
         canvas.drawCircle(
           badgeCenter,
-          7.3,
+          6.4,
           Paint()..color = AppColors.surfaceHigher,
         );
         canvas.drawCircle(
           badgeCenter,
-          7.3,
+          6.4,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
@@ -825,7 +839,7 @@ class _TimelinePainter extends CustomPainter {
           const TextStyle(
             fontFamily: 'MoonSans',
             color: AppColors.textPrimary,
-            fontSize: 9.3,
+            fontSize: 8.6,
             fontWeight: FontWeight.w700,
             height: 1.0,
           ),
@@ -837,7 +851,8 @@ class _TimelinePainter extends CustomPainter {
     }
 
     if (nowMinute != null) {
-      final y = _y(nowMinute!);
+      final step = scheduleStepForMinute(nowMinute!);
+      final y = _yStep(step);
       final paint = Paint()
         ..color = AppColors.accent.withValues(alpha: 0.72)
         ..strokeWidth = 1.2;
@@ -852,17 +867,17 @@ class _TimelinePainter extends CustomPainter {
       }
       canvas.drawCircle(
         Offset(_railX, y),
-        3.0,
+        2.6,
         Paint()..color = AppColors.accent.withValues(alpha: 0.95),
       );
       _paintText(
         canvas,
         'сейчас',
-        Offset(size.width - 13, y - 13),
+        Offset(size.width - 13, y - 11),
         const TextStyle(
           fontFamily: 'MoonSans',
           color: AppColors.accent,
-          fontSize: 10.2,
+          fontSize: 9.8,
           fontWeight: FontWeight.w600,
           height: 1.0,
         ),
@@ -901,7 +916,9 @@ class _TimelinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TimelinePainter oldDelegate) {
     return !identical(oldDelegate.commands, commands) ||
-        oldDelegate.selectedMinute != selectedMinute ||
-        oldDelegate.nowMinute != nowMinute;
+        oldDelegate.selectedStep != selectedStep ||
+        oldDelegate.nowMinute != nowMinute ||
+        oldDelegate.defaultPaletteId != defaultPaletteId ||
+        oldDelegate.defaultColor != defaultColor;
   }
 }

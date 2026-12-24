@@ -7,7 +7,7 @@
 // прошейте плату заново и подберите блок питания с запасом по току.
 
 namespace cfg {
-constexpr char FIRMWARE_VERSION[] = "0.2.0";
+constexpr char FIRMWARE_VERSION[] = "0.3.0";
 
 // --- Светодиоды ---
 // D5 = GPIO14, безопасный выход, не strapping-пин.
@@ -20,6 +20,9 @@ constexpr uint16_t LED_COUNT = 82;
 // на полной белой яркости им нужно до ~4,9 А, поэтому яркость будет снижаться
 // ограничителем. Увеличивайте только после подбора внешнего БП 5 В с запасом.
 constexpr uint16_t CURRENT_LIMIT_MA = 1800;
+// Пользовательский лимит из приложения (хранится в EEPROM, не в командах).
+constexpr uint16_t CURRENT_LIMIT_MIN_MA = 100;
+constexpr uint16_t CURRENT_LIMIT_MAX_MA = 5000;
 constexpr uint8_t LED_BRIGHTNESS_MIN = 1;
 constexpr uint8_t LED_BRIGHTNESS_MAX = 100;
 constexpr uint32_t FRAME_INTERVAL_MS = 33;  // около 30 кадров/с

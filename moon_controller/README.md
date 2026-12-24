@@ -1,289 +1,276 @@
-# Прошивка «Луна» v0.2.0 для ESP8266 D1 mini Pro
+# Прошивка «Луна» v0.3.0 для ESP8266 D1 mini Pro
 
-Управление кольцом WS2812B на D5, комнатный DS18B20 на D7, Wi‑Fi-портал и
-«забыть сеть», NTP, расписание, HTTP JSON API, UDP-поиск и **OTA-обновление по
-Wi‑Fi через приложение**. Плата — та же D1 mini Pro с реальным flash 4 МБ;
-сборка `esp8266:esp8266:d1_mini:eesz=4M2M`. Руководство по железу, первому
-запуску и приложению — в [`../README.md`](../README.md), порядок релизов — в
-[`../RELEASING.md`](../RELEASING.md).
+Управляет 82 WS2812B в замкнутом кольце на D5, читает комнатный DS18B20 на
+D7, поднимает Wi‑Fi‑портал, принимает HTTP API, обновляется по Wi‑Fi и хранит
+настройки в EEPROM. Версия для OTA: **`0.3.0`**.
 
 ## Файлы
 
 | Файл | Назначение |
 |---|---|
-| `moon_controller.ino` | Веб-сервер, Wi‑Fi-портал, забывание сети, EEPROM, NTP, расписание, DS18B20, вывод на ленту, OTA. |
-| `config.h` | Пины, `LED_COUNT = 82`, лимит тока, имя/пароль точки, тайминги (включая задержки OTA/forget). |
-| `effects.h` | 16 анимаций и 14 палитр без зависимостей от Arduino — тестируются на ПК. Каждая считает ленту замкнутым кольцом. |
-| `catalog.h` | Строковые ID эффектов и палитр для API. |
-| `schedule_engine.h` | Валидация и применение выбранных полей команды в нужную минуту; прошлое не догоняется. |
-| `wifi_policy.h` | Чистая политика переподключения, портала, новых и забытых credentials. |
-| `tests/` | Автономные тесты C++ и `run_tests.cmd`. |
+| `moon_controller.ino` | Прошивка: Wi‑Fi, HTTP, OTA, расписание, EEPROM, вывод LED. |
+| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.3.0"`, границы лимита тока, имя/пароль точки, тайминги. |
+| `catalog.h` | ID 16 эффектов и палитр; `PALETTE_IDS` включает виртуальную `custom`. |
+| `effects.h` | 16 анимаций, 14 встроенных палитр, `makeCustomPalette()`, циклическая интерполяция градиента. |
+| `wire_utils.h` | Разбор HEX/беззнаковых значений для Wi‑Fi формы. |
+| `wifi_policy.h/.cpp` | Чистая политика первого подключения, fallback точки и забывания сети. |
+| `schedule_engine.h` | Ежедневное расписание на 24 часа без дней недели; тестируется на ПК. |
+| `tests/` | Host‑тесты эффектов, расписания и Wi‑Fi‑политики (MSVC, запуск `run_tests.cmd`). |
 
-## Сборка
+## Сборка и прошивка
 
-Проверено с Arduino CLI 1.4.1, ядром ESP8266 3.1.2, ArduinoJson 7.4.3,
-FastLED 3.10.10, OneWire 2.3.8, DallasTemperature 4.1.0. OneWire и
-DallasTemperature нужны для DS18B20, FastLED — для WS2812B.
+Окружение проверки: Arduino CLI 1.4.1, ядро **esp8266 3.1.2**, библиотеки
+**FastLED 3.10.10**, **OneWire 2.3.8**, **DallasTemperature 4.1.0**,
+**ArduinoJson 7.4.3**.
 
 ```powershell
-arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --warnings all moon/moon_controller
+arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --warnings default moon_controller
+.\moon_controller\tests\run_tests.cmd
 ```
 
-Arduino IDE 2.3.8 ищет библиотеки в `libraries` своего скетчбука (путь в
-`%USERPROFILE%\.arduinoIDE\arduino-cli.yaml`), который может отличаться от
-`Documents\Arduino\libraries`. На этом ПК скетчбук —
-`C:\Users\wakeh\Documents\py\esp car project\libraries`; при `FastLED.h: No
-such file` установите туда библиотеки или используйте CLI. В Arduino IDE:
-плата `LOLIN(WEMOS) D1 R2 & mini`, Flash Size `4MB (FS:2MB OTA:~1019KB)`,
-Erase Flash `All Flash Contents`, Serial 115200.
+Финальная сборка v0.3.0: RAM 37 120 / 80 192 (46 %), IRAM 61 459 / 65 536
+(93 %), flash‑код 367 588 / 1 048 576 (35 %). Бинарник
+`moon-controller-0.3.0.bin` — **409 600 байт**, SHA‑256
+`d17949ce6b6a06d89473b52d0fa0c6f4ea7f93d2df86bd61d2772349c64ea2f5`,
+заголовок `0xE9`. Arduino CLI с конфигурацией Arduino IDE дал побайтно тот же
+бинарник. `static_assert` проверяет, что `PersistedConfig` (508 байт) влезает
+в EEPROM 512 байт.
 
-Последняя сборка v0.2.0: RAM 36 652 / 80 192 (45 %), IRAM 61 459 / 65 536
-(93 %), flash-код 365 656 / 1 048 576 (34 %); `.ino.bin` 407 312 байт, SHA‑256
-`4c596ab14c1ec614cdb92f8e2ac3a29128e9d7e8592145aa7bc6055998c28cf2`.
-IRAM почти заполнен FastLED; крупные дополнения могут не влезть. Предупреждения
-компилятора были только из FastLED/DallasTemperature. **OTA появилась в
-v0.2.0:** прошивка v0.1.0 не имела `/api/update`, поэтому первую v0.2.0 нужно
-один раз залить USB; дальше обновления можно ставить из приложения.
+В Arduino IDE: открыть `moon_controller.ino`, плата **`LOLIN(WEMOS) D1 R2 & mini`**,
+Flash Size **`4MB (FS:2MB OTA:~1019KB)`**, Erase Flash `All Flash Contents`.
+Библиотеки установить через Library Manager или в папку `libraries` скетчбука,
+указанную в настройках Arduino IDE, затем перезапустить IDE. Если используете
+другой скетчбук/CLI, при `FastLED.h: No such file` проверьте, что все четыре
+библиотеки лежат в его `libraries`.
 
-При старте Serial (115200) печатает версию, `Flash: real=... configured=...`,
-`WS2812B: 82 LEDs on D5 ... closed ring bottom seam`, число найденных DS18B20
-на D7, состояние EEPROM и Wi‑Fi. Несовпадение размера flash — повод пересобрать
-образ: EEPROM и OTA могут не работать.
+**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.3.0
+обновление возможно из приложения v0.3.0; прошивка отдаёт `/api/status` с
+`version` и принимает образ. При несовпадении `real/configured` flash в
+Serial — пересобрать с правильным FQBN/Flash Size. На реальной плате
+авторами не запускалось, проверены сборка и host‑тесты.
 
 ## Пины, кольцо и питание
 
-- **D5 (GPIO14) → DIN WS2812B** через резистор 330–470 Ом; желателен
-  согласователь 3,3→5 В (74HCT125/74AHCT125). Короткий провод часто работает
-  напрямую, но вне гарантий. Не подавать 5 В на GPIO.
-- **D7 (GPIO13) → DATA DS18B20**, 4,7 кОм к 3V3, питание 3V3/GND. **D6
-  (GPIO12) не используется:** это boot-strap пин, подтянутая линия при сбросе
-  может не дать ESP8266 загрузиться. D1/D2 тоже безопасные кандидаты.
-- **82 LED замкнуты в кольцо**, начало (LED 0) идёт после нижней точки,
-  LED 81 — перед ней. `LED_COUNT = 82`. В `effects.h` позиция
-  `p = (i + 0.5) / count` зациклена; «Пульс» симметричен относительно нижней
-  точки, комета/орбита/метеоры/волны плавно проходят стык 81→0. Для замкнутого
-  кольца специальный зазор не нужен.
-- **Питание ленты — отдельный 5 В БП**, GND блока/ленты/ESP общий, электролит
-  470–1000 мкФ. На белом 82×60 мА ≈ **4,9 А**. Рекомендуется 5 В ≥ 5 А (лучше
-  5–6 А), толстые провода; USB платы для ленты не подходит. `CURRENT_LIMIT_MA =
-  1800` — консервативный программный предел FastLED; на белом яркость будет
-  ограничена (~1,8 А). Увеличивать только под реальный БП и предохранитель.
-- DS18B20 вынесен **наружу** и измеряет комнату; он не связан с нагревом
-  ленты. Термозащита удалена: `outputOn = power`, яркость равна запрошенной.
+| Цепь | Пин / подключение |
+|---|---|
+| WS2812B DIN | **D5 (GPIO14)** через резистор 330–470 Ом; рекомендуем буфер 74HCT125/74AHCT125. |
+| WS2812B 5V/GND | Внешний БП 5 В, общий GND с ESP; на ленте 470–1000 мкФ. |
+| DS18B20 DATA | **D7 (GPIO13)**, подтяжка 4,7 кОм к 3V3; питание 3V3/GND. |
+| DS18B20 корпус | Снаружи — измеряет **температуру комнаты**. |
+
+**D6 (GPIO12) не используется:** это strapping‑пин; подтяжка 1‑Wire при
+сбросе может не пустить ESP8266 в загрузку. D7 не strapping. `OneWire` не
+опрашивает шину во время OTA и старта. 82 LED замкнуты: LED0 после нижней
+точки, LED81 перед ней; индексация кольца по модулю. DS18B20 опрашивается
+каждые 5 с асинхронно, без `delay`; термозащита удалена — датчик показывает
+комнату, а не нагрев ленты. Старые поля `thermal*` в статусе остаются
+`normal/false/100` для совместимости с app v0.1.0.
+
+82 белых на максимуме требуют примерно **4,9 А**. Внешний БП — **5 В ≥ 5 А**.
+`CURRENT_LIMIT_MA` в `config.h` — только значение по умолчанию **1800 мА**.
+Пользователь меняет лимит в приложении (`PUT /api/state` `currentLimitMa`,
+100–5000 мА), значение сохраняется в EEPROM и сразу применяется через
+`FastLED.setMaxPowerInVoltsAndMilliamps`. FastLED сама снижает яркость, чтобы
+уложиться в оценку; `powerLimited` показывает, что ограничитель активен.
+Это программная оценка, не замена правильному БП и предохранителю.
 
 ## `config.h`
 
-| Константа | Значение v0.2.0 | Смысл |
-|---|---:|---|
-| `FIRMWARE_VERSION` | `0.2.0` | Версия для `/api/status` и проверки обновлений. |
+| Константа | v0.3.0 | Смысл |
+|---|---|---|
+| `FIRMWARE_VERSION` | `"0.3.0"` | `/api/status`, mDNS TXT и OTA. |
 | `LED_PIN` / `TEMP_PIN` | D5 / D7 | Лента / 1‑Wire. |
-| `LED_COUNT` | 82 | Замкнутое кольцо; допустимо 1..96 (`static_assert`). |
-| `CURRENT_LIMIT_MA` | 1800 | Оценка тока FastLED для 5 В. |
-| `FRAME_INTERVAL_MS` | 33 | Около 30 кадров/с. |
-| `TEMP_SAMPLE_MS` / `TEMP_CONVERSION_MS` | 5000 / 800 | Асинхронный опрос DS18B20 (12 бит). |
-| `AP_SSID` / `AP_PASSWORD` | `MoonLamp-Setup` / `moonlamp` | Точка настройки; пароль ≥ 8 символов, пустой — открытая. |
-| `WIFI_AP_FALLBACK_MS` / `WIFI_RETRY_MS` | 30000 / 20000 | Когда поднять портал и как часто пытаться STA. |
-| `WIFI_FORGET_DELAY_MS` | 700 | Пауза перед отключением сети, чтобы телефон получил ответ. |
-| `OTA_REBOOT_DELAY_MS` | 700 | Пауза после ответа перед `ESP.restart()`. |
-| `STATE_SAVE_DELAY_MS` | 2500 | Отложенная запись состояния после расписания. |
-| `EEPROM_BYTES` | 512 | Размер эмуляции EEPROM. |
+| `LED_COUNT` | 82 | Замкнутое кольцо, стык внизу. |
+| `CURRENT_LIMIT_MA` | 1800 | Умолчание лимита, меняется в приложении и хранится в EEPROM. |
+| `CURRENT_LIMIT_MIN_MA` / `MAX_MA` | 100 / 5000 | Допустимый диапазон API и ползунка. |
+| `WIFI_AP_FALLBACK_MS` / `WIFI_RETRY_MS` | 30000 / 20000 | Подъём точки при недоступной сети / повторные STA‑попытки. |
+| `OTA_REBOOT_DELAY_MS` / `WIFI_FORGET_DELAY_MS` | 700 / 700 | Задержка ответа перед перезагрузкой/отключением. |
 
-NTP: Москва UTC+3 (`MSK-3`), серверы `pool.ntp.org`, `time.google.com`,
-`time.cloudflare.com`; время до 2023‑11‑14 считается несинхронизированным.
-После NTP расписание идёт по внутренним часам ESP и без Wi‑Fi.
+Остальные тайминги и дефолты точки (`MoonLamp-Setup` / `moonlamp`) — в
+`config.h`. Часовой пояс задаётся там же (Москва UTC+3).
 
-## Wi‑Fi, портал и забывание сети
+## Wi‑Fi, портал, mDNS и забывание
 
-Логика — в `wifi_policy.h` (проверки). Состояния:
-
-1. **EEPROM пуста** → сразу `WIFI_AP_STA`, `MoonLamp-Setup`, DNS отдаёт
-   `192.168.4.1` на любые имена, `/setup` — форма, captive-адреса редиректятся.
-2. **Есть сохранённая сеть** → 30 с пробуем только STA, `WiFi.begin` каждые
-   20 с. Нет связи — поднимаем ту же точку, **но `WiFi.begin` продолжает
-   вызываться каждые 20 с**, пока портал открыт. Сеть ответила — портал
-   гасится, идут NTP и mDNS `moonlamp.local`.
-3. **Пропала связь с работающим роутером** → счётчик 30 с сбрасывается:
-   сначала 30 с без портала (короткий сбой не показывает точку), затем портал
-   и параллельные попытки STA.
-4. **Форма новой сети** → SSID/пароль в EEPROM, портал не выключается до
-   успешного подключения (при неверном пароле можно исправить).
-5. **`POST /api/wifi/forget`** → в ответ `{"ok":true,"forgetScheduled":true,
-   "delayMs":700}`, через ~0,7 с SSID/пароль стираются из EEPROM (с проверкой
-   commit), `WiFi.disconnect(false)`, останавливается mDNS, политика сразу
-   включает портал. STA-попыток к старой сети больше нет. Если creds уже пусты:
-   `alreadyForgotten: true`. Во время OTA возвращается `409 update_in_progress`.
-   Приложение после этого теряет связь и обязано предупредить о повторном
-   первом подключении.
-
-SSID/пароль хранятся в EEPROM открытым текстом. `secrets.h` не нужен. Пароль
-точки настройки (`moonlamp` по умолчанию) — не пароль домашней сети и виден в
-исходнике. API, включая `/api/wifi/forget` и `/api/update`, без авторизации.
+- Без сохранённой сети сразу поднимается AP `MoonLamp-Setup`, пароль
+  `moonlamp` (меняется в `config.h`), captive portal и `http://192.168.4.1/setup`.
+- Сохранённые SSID/пароль проверяются на корректную запись (видимая строка).
+- Нет сети 30 с → AP поднимается, но `WiFi.begin` продолжает попытки каждые
+  20 с даже при открытом портале; успешное подключение гасит портал.
+- mDNS: `moonlamp.local`, HTTP‑сервис и TXT `device=moonlamp`,
+  `version=0.3.0`. mDNS полезен для имени, но приложение находит лампу также
+  активным HTTP‑сканом /24 и UDP‑broadcast.
+- `POST /api/wifi/forget`: отвечает `{ok:true,forgetScheduled:true,delayMs:700}`,
+  через ~0,7 с стирает SSID/пароль из EEPROM, отключает STA, останавливает
+  mDNS и поднимает точку. Приложение предупреждает о повторном первом
+  подключении. `409 update_in_progress` во время OTA.
+- API без пароля — только доверенная домашняя сеть.
 
 ## Расписание и EEPROM
 
-EEPROM-блок 512 байт: `PersistedConfig` (magic `MOON`, версия 1, CRC32) —
-Wi‑Fi SSID до 32 и пароль до 64, состояние света (`power`, `brightness` 1..100,
-`mode`, `palette`, `speed` 1..100), до 24 команд, счётчик. Загрузка проверяет
-CRC, строки, диапазоны, уникальность id; повреждённый блок заменяется
-безопасным (Wi‑Fi пуст → портал, свет выкл., команд 0). Запись кандидата в
-EEPROM идёт до публикации в RAM; ошибка commit → HTTP 500, действующие
-настройки не меняются.
+EEPROM‑блок 512 байт. Текущая раскладка `PersistedConfig` версии **3** (magic
+`MOON`, CRC32): `wifiSsid[33]`, `wifiPassword[65]`, `LightState` (12 байт),
+`currentLimitMa` (uint16), счётчик команд, до 24 `Command` (16 байт), CRC.
+`LightState`: `power`, `brightness` 1..100, `mode` 0..15, `palette` 0..14
+(14 = `custom`), `speed` 1..100, резервные байты, `customColor` 0xRRGGBB.
+`Command`: `id` 1..65535, `minuteOfDay` **0..1439**, маска `changes`, поля
+`power`, `mode`, `brightness`, `palette`, `speed`, `customColor`. Дней недели
+и `enabled` в структуре нет: каждая валидная команда срабатывает ежедневно.
+Валидная команда меняет хотя бы одно поле; для смены цвета `changes` содержит
+бит палитры и при `palette == custom` записывается `customColor`. Неизменяемые
+параметры сохраняют текущее состояние.
 
-`Command` (12 байт): `id` 1..65535, `minuteOfDay` 0..1439, `daysMask` 1..127
-(бит 0 — понедельник), `enabled`, маска `changes`, поля `power`, `mode`,
-`brightness`, `palette`, `speed`. Валидная команда меняет хотя бы одно поле.
-
-**Команды — события, не интервалы.** `applyCommandsAtMinute()` вызывается при
-смене локальной минуты и один раз при первой синхронизации NTP. Меняет только
-поля из `changes`; время/день проверяются движком. Прошедшие команды не
-проигрываются: команда на 09:00, сохранённая в 10:00, сработает в следующий
-подходящий день; после перезагрузки/выхода из offline применяется последнее
-сохранённое состояние и команды текущей минуты при первой синхронизации.
-Срабатывание расписания пишется в EEPROM через 2,5 с; при пропаже питания в
-это окно останется предыдущее сохранённое состояние. `PUT /api/schedule` не
-меняет текущий свет. `PUT /api/state` сохраняется сразу и действует до
-следующей команды.
+- Команда — событие ровно в минуту `minuteOfDay` (любую, включая 20:01 и
+  23:59); при нескольких командах в минуту применяются в порядке массива.
+  Прошедшие минуты не догоняются после перезагрузки/связи; после первой
+  синхронизации NTP применяются команды текущей минуты. `PUT /api/schedule`
+  не меняет текущий свет. Ручные изменения из приложения действуют до
+  следующей команды. Изменения света/расписания сохраняются через ~2,5 с
+  после последнего изменения; `PUT /api/schedule` сохраняет всю конфигурацию
+  сразу после проверки и не трогает состояние света. После выключения/сброса
+  применяется последнее сохранённое состояние — команды при загрузке не
+  «догоняются».
+- **Миграция v1 → v3:** при чтении старой раскладки v0.2.0 проверяется её CRC
+  и поля; Wi‑Fi, `id`, время, `changes`, световые параметры и команды
+  переносятся. `daysMask`/`enabled` отбрасываются (все команды ежедневные),
+  `customColor` получает умолчание `#FFB86B`, лимит тока — 1800. Новая
+  раскладка сразу пишется в EEPROM; при ошибке записи настройки остаются в RAM
+  до перезагрузки. Битый/чужой CRC → пустой конфиг с точкой настройки.
 
 ## HTTP API
 
-Порт **80**, JSON UTF‑8, без авторизации. Ошибки — `{"ok":false,"error":"код"}`
-с 4xx/5xx; приложение переводит коды в русские сообщения.
+JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнорируются. Ошибки:
+`{"ok":false,"error":"код"}` с кодом 400/404/409/413/500. `Cache-Control: no-store`.
+Пока идёт OTA, лента и расписание заморожены, доступны только статус/ошибка
+обновления и служебные обработчики; попытки менять состояние/расписание/
+забывать сеть во время записи получают `409 update_in_progress`.
 
 ### `GET /api/status` (и `GET /api/state`)
 
 ```json
 {
-  "device": "moonlamp", "version": "0.2.0",
-  "power": true, "brightness": 70, "mode": "breathe", "palette": "amber",
-  "speed": 50, "outputOn": true, "effectiveBrightness": 70, "ledCount": 82,
-  "temperature": 22.6, "temperatureValid": true, "temperatureSource": "room",
+  "device": "moonlamp", "version": "0.3.0",
+  "power": true, "brightness": 70, "mode": "breathe", "palette": "custom",
+  "color": 3368652, "speed": 50, "currentLimitMa": 1800, "powerLimited": false,
+  "outputOn": true, "effectiveBrightness": 70, "ledCount": 82,
+  "temperature": 23.4, "temperatureValid": true, "temperatureSource": "room",
   "thermal": "normal", "thermalLimited": false, "thermalLimitPercent": 100,
   "connected": true, "portalActive": false, "wifiProvisioned": true,
-  "wifiForgetPending": false, "wifiMode": "home",
-  "ip": "192.168.1.42", "rssi": -55, "apSsid": "",
-  "timeSynced": true, "epoch": 1797919200,
-  "localTime": "2026-12-22 09:00:00", "timezone": "Europe/Moscow (UTC+3)",
-  "commandsCount": 2
+  "wifiMode": "home", "ip": "192.168.1.42", "rssi": -58, "apSsid": "",
+  "hostname": "moonlamp", "port": 80, "timeSynced": true, "epoch": 1798123456,
+  "localTime": "2026-12-24 20:01:00", "timezone": "Europe/Moscow (UTC+3)",
+  "commandsCount": 3, "clockSource": "ntp"
 }
 ```
 
-`temperature` — температура **комнаты** (DS18B20 снаружи) или `null`;
-`temperatureValid` — успех последнего чтения. `power` — желаемое питание,
-`outputOn` теперь просто `power` (термозащиты нет), `effectiveBrightness =
-brightness`. `thermal*` оставлены для совместимости с v0.1.0 и всегда
-`normal/false/100`. `wifiMode`: `home` / `setup` / `connecting`; если STA нет,
-но портал активен, `ip = 192.168.4.1`, `connected=false`. `wifiForgetPending` —
-запрос забыть Wi‑Fi уже принят и сработает через <1 с.
+`color` — всегда сохранённый пользовательский цвет (целое 0xRRGGBB, 0…16777215;
+в примере `0x3366CC` = 3368652), даже когда активна встроенная палитра.
+`temperature` = `null` и `temperatureValid:false`, если датчик не отвечает;
+на яркость это не влияет. `powerLimited` — FastLED снизила последний кадр из‑за
+`currentLimitMa`.
 
 ### `PUT /api/state`
 
-JSON-объект с одним или несколькими полями: `power` (bool), `brightness`
-(1..100), `mode` (ID), `palette` (ID), `speed` (1..100). Неизвестные поля
-игнорируются, переданные проверяются до изменения, нужен хотя бы один
-известный параметр. Возвращает свежий статус.
+Одно или несколько полей: `power` (bool), `brightness` (1..100), `mode` (ID),
+`palette` (ID, включая `"custom"`), `color` (int 0…0xFFFFFF), `speed` (1..100),
+`currentLimitMa` (int 100…5000). Тело ≤ 512 байт.
 
 ```json
-{"power": true, "brightness": 45, "mode": "stars", "palette": "ocean", "speed": 60}
+{"power": true, "brightness": 45, "mode": "stars", "palette": "custom",
+ "color": 3368652, "speed": 60, "currentLimitMa": 2500}
 ```
 
-Ошибки: `missing_body`, `invalid_json_object`, `invalid_power`,
-`invalid_brightness`, `brightness_out_of_range`, `invalid_mode`,
-`unknown_mode`, `invalid_palette`, `unknown_palette`, `invalid_speed`,
-`speed_out_of_range`, `no_supported_fields`, `storage_write_failed`.
+`color` без `palette` сам включает `"custom"`. `palette:"custom"` без `color`
+оставляет ранее сохранённый цвет. Сочетание `color` с встроенной палитрой
+отклоняется `color_requires_custom_palette`. После валидации конфигурация
+сразу пишется в EEPROM; при ошибке записи — 500 `storage_write_failed`, состояние не
+меняется. Возвращает свежий `/api/status`. Ошибки: `missing_body`, 413
+`payload_too_large`, `invalid_json_object`, `invalid_power`, `invalid_brightness`,
+`brightness_out_of_range`, `invalid_mode`, `unknown_mode`, `invalid_palette`,
+`unknown_palette`, `invalid_color`, `color_out_of_range`,
+`color_requires_custom_palette`, `invalid_speed`, `speed_out_of_range`,
+`invalid_current_limit`, `current_limit_out_of_range`, `no_supported_fields`.
 
 ### `GET /api/schedule` и `PUT /api/schedule`
 
-Ответ GET: `{"ok":true,"commands":[...]}`. Команда:
-
-```json
-{"id":1, "minuteOfDay":540, "daysMask":127, "enabled":true,
- "brightness":35, "mode":"breathe", "palette":"ocean", "speed":40}
-```
-
-Отсутствующее необязательное поле = «не изменять». `brightness`/`speed` —
-целые 1..100, `power` — bool, `mode`/`palette` — строковые ID. PUT принимает
-`{"commands":[...]}` 0..24 и полностью заменяет список. `id` уникальны;
-порядок массива сохраняется, команды одной минуты применяются в этом порядке.
-Коды ошибок: `missing_body`, `invalid_json_object`, `payload_too_large`,
-`expected_object_with_commands_array`, `too_many_commands`,
-`command_must_be_object`, `invalid_command_required_fields`,
-`command_value_out_of_range`, `invalid_command_power`,
-`invalid_command_brightness`, `invalid_command_speed`, `invalid_command_mode`,
-`unknown_command_mode`, `invalid_command_palette`, `unknown_command_palette`,
-`command_changes_nothing`, `invalid_command`, `duplicate_command_id`,
-`storage_write_failed`.
+GET: `{"ok":true,"commands":[...]}`. PUT — полная замена:
+`{"commands":[{...}, ...]}` (до 24, возможно `[]`). Поля команды: обязательные
+`id` (1..65535, уникальный) и `minuteOfDay` (0..1439); необязательные
+`power` (bool), `brightness` (1..100), `mode`, `palette`, `color` (int
+0…0xFFFFFF), `speed` (1..100). Нужно хотя бы одно изменяемое поле. Команда
+со своим цветом: `{"palette":"custom","color":3368652}` или только
+`{"color":3368652}`; `palette:"custom"` без `color` в команде запрещена, а
+`color` с встроенной палитрой — тоже. Ответ на PUT: `{"ok":true,"commands":[...]}`.
+В GET/PUT каждая команда дополняется `"daysMask":127,
+"enabled":true` **только для совместимости со старым приложением**; при
+разборе эти поля игнорируются. Ошибки: `missing_body`, 413 `payload_too_large`,
+`expected_object_with_commands_array`, `too_many_commands`, `command_must_be_object`,
+`invalid_command_required_fields`, `command_value_out_of_range`,
+`invalid_command_power`, `invalid_command_brightness`, `invalid_command_speed`,
+`invalid_command_mode`, `unknown_command_mode`, `invalid_command_palette`,
+`unknown_command_palette`, `invalid_command_color`,
+`command_color_requires_custom_palette`, `command_custom_color_required`,
+`command_changes_nothing`, `invalid_command`, `duplicate_command_id`, 500
+`storage_write_failed`. Во время OTA PUT состояния, расписания и забывание Wi‑Fi
+отвечают 409 `update_in_progress`.
 
 ### `GET /api/catalog`
 
-`{"ok":true,"modes":["solid", ...16],"palettes":["amber", ...14]}`.
-`GET /` отдаёт ссылки на API (или HTML-форму при активном портале).
+`{"ok":true,"modes":["solid", ...16],"palettes":["amber", ...14,"custom"]}`.
+ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `flame`,
+`aurora`, `pulse`, `eclipse`, `orbit`, `meteor`, `tide`, `candle`, `plasma`,
+`confetti`. Встроенные палитры: `amber`, `moonlight`, `ocean`, `sunset`,
+`aurora`, `ember`, `sakura`, `emerald`, `nebula`, `ice`, `candy`, `forest`,
+`lavender`, `prism`; `custom` — пользовательская.
 
-### `POST /api/wifi/forget`
-
-Без тела. Успех: `{"ok":true,"forgetScheduled":true,"delayMs":700}` (или
-`alreadyForgotten:true`). Через `WIFI_FORGET_DELAY_MS` отключает STA, стирает
-SSID/пароль, поднимает портал. `409 update_in_progress` во время OTA.
+### `POST /api/wifi/forget` — см. Wi‑Fi выше.
 
 ### `POST /api/update` — OTA
 
-`multipart/form-data`, часть (поле) **`firmware`**, имя `.bin` — любое.
-Обработчик потоковый: каждый чанк идёт в `Update.write`; лента немедленно
-гаснет, расписание/EEPROM не трогаются, `otaActive` блокирует забывание Wi‑Fi и
-обычную отрисовку. `Update.begin(maxSketchSpace)` и `Update.runAsync(true)`,
-по завершении `Update.end(true)`. Успешный ответ:
+`multipart/form-data`, поле `firmware`, только один файл образа `.bin`.
+Ориентируется на 409 `update_in_progress` (уже идёт запись). На старте
+обработчика свет гасится, `Update.begin((freeSketchSpace - 0x1000) &
+0xFFFFF000)`, `Update.runAsync(true)`, потоково `Update.write`. Успех —
+`{ok:true,restarting:true,bytes:N}`, затем `ESP.restart()` через ~0,7 с.
+Ошибка — 500 `{"ok":false,"error":"update_failed","detail":"...","bytesWritten":N}`
+(без данных — `no_update_data`); свет возвращается, конфиг не затирается.
+Отдельного GET `/api/update` нет. Повторный POST во время активной загрузки
+отклоняется `409 update_in_progress`.
+После перезагрузки приложение ждёт `/api/status` с новой версией. Кнопки
+«откатить» нет. Первая OTA‑версия ставится по USB из‑за v0.1.0.
 
-```json
-{"ok":true,"restarting":true,"bytes":407312}
-```
+### UDP‑поиск
 
-Затем через `OTA_REBOOT_DELAY_MS` (~0,7 с) `ESP.restart()`. Ошибка (неверный
-образ, обрыв, слишком большой файл):
+Порт **4211**, broadcast на `255.255.255.255` и адрес .255 каждой IPv4‑сети;
+токен `MOONLAMP_DISCOVER`. Лампа отвечает JSON:
+`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.3.0"}`.
+В режиме точки `ip` = `192.168.4.1`. Приложение дополнительно ищет лампу
+активным HTTP‑сканом и по `moonlamp.local` — ответ приходит с любым из IP.
 
-```json
-{"ok":false,"error":"update_failed","detail":"...","bytesWritten":12345}
-```
+## Эффекты, палитры и плавность кольца
 
-`error` также `no_update_data` (пустой запрос). HTTP 500; после ошибки свет
-возвращается автоматически. При обрыве питания во время записи возможна порча
-образа — тогда снова USB. **Один раз v0.2.0 нужно прошить USB**, потому что
-v0.1.0 отвечает 404 на `/api/update`; так же и приложению v0.2.0 нужна
-ручная первая установка. Эндпоинт не имеет пароля, как и весь API.
+`smooth` основан на `EffectRenderer::render(mode, palette, count, now, speed, out)`
+без Arduino; рендер детерминирован для одинаковых входов. Подробные формулы
+режимов — в `effects.h`; контактный лист — в `../docs/effects.png`, подписи —
+`../docs/effect_contact.md`.
 
-### UDP-поиск
+Градиент палитры теперь **замкнутый**: `samplePalette()` считает позицию по
+модулю 1, между опорными цветами применяет `smoothstep`, а после последнего
+цвета плавно возвращает к первому (`stops[(i+1)%N]`). Для обычной палитры из
+N цветов цикл состоит из N переходов (последний→первый). Поэтому на стыке
+LED81→LED0 нет скачка цвета. Пространственные фазы всех градиентных режимов
+целочисленные либо симметричные по кольцу; в «Авроре» и «Затмении» убраны
+нецелые множители. `makeCustomPalette(0xRRGGBB)` строит 4 цвета: тёмный (×0.16),
+средний (×0.52), исходный и светлый блик (доля 0.32 к белому с округлением);
+чёрный цвет даёт четыре чёрные остановки. Та же формула повторится в
+приложении для превью. `MODE_SOLID` использует эту циклическую палитру.
 
-Broadcast `255.255.255.255:4211` (и /24 broadcast интерфейсов), ASCII
-`MOONLAMP_DISCOVER`; подключённая STA лампа отвечает
-`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.2.0"}`.
+## Host‑тесты
 
-## Эффекты и палитры
-
-Режимы: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `flame`,
-`aurora`, `pulse`, `eclipse`, `orbit`, `meteor`, `tide`, `candle`, `plasma`,
-`confetti`. Палитры: `amber`, `moonlight`, `ocean`, `sunset`, `aurora`,
-`ember`, `sakura`, `emerald`, `nebula`, `ice`, `candy`, `forest`, `lavender`,
-`prism`. `EffectRenderer::render()` не зависит от Arduino, принимает `timeMs`,
-`speed`, число LED, пишет RGB. Кольцо зациклено; «Пульс» симметричен от LED 0
-в нижней точке. Контактный лист — `../docs/effects_preview.png`. Тесты
-проверяют все 16×14 комбинаций на временах, скорость, детерминизм и размеры
-1/2/7/96 LED; «solid» статичен. Реальную цветопередачу и нагрев ленты нужно
-проверить на железе.
-
-## Тесты
-
-```powershell
-.\moon\moon_controller\tests\run_tests.cmd
-```
-
-Скрипт находит Visual Studio через `vswhere.exe`, вызывает `vcvars64.bat`,
-компилирует `tests/*.cpp` с `/W4 /std:c++17 /utf-8`.
-
-- `schedule_engine_test` — **70** проверок: валидация, границы, частичное
-  применение, несколько команд в минуту, дни/выходные, выключенные/битые.
-- `wifi_policy_test` — **79**: портал без сети, таймауты, STA-попытки при
-  активном портале, новая сеть, возврат роутера, обёртка `millis()`, забывание
-  сети и повторная настройка.
-- `effects_test` — **218**: все режимы и палитры, границы, 1/2/7/96 LED,
-  скорость, детерминизм, `nullptr`/0.
-
-Итог v0.2.0: **367 проверок, 0 ошибок**. Тест `thermal_guard_test` удалён
-вместе с термозащитой. На физической плате прошивка не проверялась.
+`tests/run_tests.cmd` компилирует MSVC C++17 и запускает три набора:
+`schedule_engine_test` — **89** проверок (валидация, любая минута 0..1439,
+несколько команд в минуту, порядок, частичные изменения, custom цвет, отсутствие
+дней, 23:59); `wifi_policy_test` — **79**; `effects_test` — **329** (все режимы,
+циклический градиент, smoothstep, отсутствие шва на 82 LED, пользовательская
+палитра для всех 16 режимов, границы, 1/2/7/96 LED, заполнение буфера, числа без
+NaN/Inf, детерминизм). Итог v0.3.0: **497 проверок, 0 ошибок**. На реальном
+ESP8266 прошивка не запускалась.

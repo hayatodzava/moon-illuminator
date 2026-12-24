@@ -11,11 +11,14 @@ import 'package:moon_app/updater.dart';
 const DeviceEndpoint kTestEndpoint = DeviceEndpoint('192.168.1.42');
 
 DeviceStatus makeStatus({
-  String version = '0.2.0',
+  String version = '0.3.0',
   bool power = true,
   int brightness = 60,
   String mode = 'breathe',
   String palette = 'amber',
+  int customColor = 0xFFB86B,
+  int currentLimitMa = 1800,
+  bool powerLimited = false,
   int speed = 50,
   bool? outputOn,
   int? effectiveBrightness,
@@ -46,6 +49,9 @@ DeviceStatus makeStatus({
     brightness: brightness,
     mode: mode,
     palette: palette,
+    customColor: customColor,
+    currentLimitMa: currentLimitMa,
+    powerLimited: powerLimited,
     speed: speed,
     outputOn: outputOn ?? (power && thermal != 'cutoff' && effective > 0),
     effectiveBrightness: effective,
@@ -73,11 +79,14 @@ DeviceStatus makeStatus({
 Map<String, dynamic> statusJson() {
   return {
     'device': 'moonlamp',
-    'version': '0.2.0',
+    'version': '0.3.0',
     'power': true,
     'brightness': 60,
     'mode': 'breathe',
     'palette': 'amber',
+    'color': 16758891,
+    'currentLimitMa': 1800,
+    'powerLimited': false,
     'speed': 50,
     'outputOn': true,
     'effectiveBrightness': 60,
@@ -110,6 +119,9 @@ DeviceStatus cloneStatus(
   int? brightness,
   String? mode,
   String? palette,
+  int? customColor,
+  int? currentLimitMa,
+  bool? powerLimited,
   int? speed,
   bool? outputOn,
   int? effectiveBrightness,
@@ -127,6 +139,9 @@ DeviceStatus cloneStatus(
     brightness: brightness ?? s.brightness,
     mode: mode ?? s.mode,
     palette: palette ?? s.palette,
+    customColor: customColor ?? s.customColor,
+    currentLimitMa: currentLimitMa ?? s.currentLimitMa,
+    powerLimited: powerLimited ?? s.powerLimited,
     speed: speed ?? s.speed,
     outputOn: outputOn ?? s.outputOn,
     effectiveBrightness: effectiveBrightness ?? s.effectiveBrightness,
@@ -208,6 +223,11 @@ class FakeMoonApi implements MoonApiClient {
     final newBrightness = patch.brightness ?? status.brightness;
     final newMode = patch.mode ?? status.mode;
     final newPalette = patch.palette ?? status.palette;
+    final newCustomColor = patch.color ?? status.customColor;
+    final newCurrentLimit = patch.currentLimitMa ?? status.currentLimitMa;
+    final effectivePalette = patch.color != null && patch.palette == null
+        ? 'custom'
+        : newPalette;
     final newSpeed = patch.speed ?? status.speed;
     final effective = (newBrightness * status.thermalLimitPercent + 50) ~/ 100;
     status = cloneStatus(
@@ -215,7 +235,9 @@ class FakeMoonApi implements MoonApiClient {
       power: newPower,
       brightness: newBrightness,
       mode: newMode,
-      palette: newPalette,
+      palette: effectivePalette,
+      customColor: newCustomColor,
+      currentLimitMa: newCurrentLimit,
       speed: newSpeed,
       effectiveBrightness: effective,
       outputOn: newPower && status.thermal != 'cutoff' && effective > 0,
@@ -314,6 +336,9 @@ class FakeDiscoveryService implements DiscoveryService {
     this.timeout = timeout;
     return List<DiscoveredDevice>.of(devices);
   }
+
+  @override
+  void close() {}
 }
 
 Future<MoonController> startedController({
@@ -373,8 +398,8 @@ class FakeUpdateFeed implements UpdateFeed {
 }
 
 UpdateCatalog makeUpdateCatalog({
-  String appVersion = '0.3.0',
-  String firmwareVersion = '0.2.0',
+  String appVersion = '0.4.0',
+  String firmwareVersion = '0.3.0',
   required Uint8List firmware,
 }) {
   return UpdateCatalog(

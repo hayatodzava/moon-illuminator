@@ -68,7 +68,10 @@ class _MoonPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final palette = paletteFor(status?.palette);
+    final palette = paletteForStatus(
+      status?.palette,
+      status?.customColor ?? kDefaultCustomColor,
+    );
     final lit = status?.outputOn ?? false;
     final powerRequested = status?.power ?? false;
     final fraction = lit
@@ -266,6 +269,7 @@ class _MoonPainter extends CustomPainter {
         a.outputOn != b.outputOn ||
         a.effectiveBrightness != b.effectiveBrightness ||
         a.palette != b.palette ||
+        a.customColor != b.customColor ||
         a.mode != b.mode;
   }
 }

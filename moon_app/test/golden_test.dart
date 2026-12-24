@@ -40,8 +40,6 @@ FakeMoonApi _api({String localTime = '2026-12-22 09:00:00'}) {
       ScheduleCommand(
         id: 1,
         minuteOfDay: 510,
-        daysMask: 0x1F,
-        enabled: true,
         power: true,
         brightness: 35,
         mode: 'breathe',
@@ -50,33 +48,13 @@ FakeMoonApi _api({String localTime = '2026-12-22 09:00:00'}) {
       ScheduleCommand(
         id: 2,
         minuteOfDay: 540,
-        daysMask: kAllDaysMask,
-        enabled: true,
         brightness: 80,
         mode: 'stars',
         palette: 'ocean',
       ),
-      ScheduleCommand(
-        id: 3,
-        minuteOfDay: 540,
-        daysMask: kAllDaysMask,
-        enabled: true,
-        palette: 'moonlight',
-      ),
-      ScheduleCommand(
-        id: 4,
-        minuteOfDay: 600,
-        daysMask: 0x60,
-        enabled: false,
-        speed: 20,
-      ),
-      ScheduleCommand(
-        id: 5,
-        minuteOfDay: 1380,
-        daysMask: kAllDaysMask,
-        enabled: true,
-        power: false,
-      ),
+      ScheduleCommand(id: 3, minuteOfDay: 540, palette: 'moonlight'),
+      ScheduleCommand(id: 4, minuteOfDay: 600, speed: 20),
+      ScheduleCommand(id: 5, minuteOfDay: 1380, power: false),
     ],
   );
 }
@@ -155,7 +133,9 @@ void main() {
     await tester.pumpAndSettle();
     final timeline = find.byKey(const Key('schedule-timeline'));
     final topLeft = tester.getTopLeft(timeline);
-    await tester.tapAt(Offset(210, topLeft.dy + 28 + 540 * 7));
+    await tester.tapAt(
+      Offset(210, topLeft.dy + 26 + scheduleStepForMinute(540) * 18),
+    );
     await tester.pumpAndSettle();
     await expectLater(
       find.byKey(_shotKey),
@@ -185,7 +165,9 @@ void main() {
     await tester.pumpAndSettle();
     final timeline = find.byKey(const Key('schedule-timeline'));
     final topLeft = tester.getTopLeft(timeline);
-    await tester.tapAt(Offset(210, topLeft.dy + 28 + 570 * 7));
+    await tester.tapAt(
+      Offset(210, topLeft.dy + 26 + scheduleStepForMinute(570) * 18),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-command')));
     await tester.pumpAndSettle();
@@ -238,6 +220,39 @@ void main() {
     await expectLater(
       find.byKey(_shotKey),
       matchesGoldenFile('goldens/updates.png'),
+    );
+  });
+
+  testWidgets('golden: выбор своего цвета', (tester) async {
+    final (controller, _) = await _start(tester);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _shotKey,
+        child: MoonApp(
+          key: UniqueKey(),
+          controller: controller,
+          autoCheckUpdates: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('palette-amber')));
+    await tester.pumpAndSettle();
+    final horizontal = find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.right,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('palette-custom')),
+      200,
+      scrollable: horizontal.first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('palette-custom')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byKey(_shotKey),
+      matchesGoldenFile('goldens/color_picker.png'),
     );
   });
 }

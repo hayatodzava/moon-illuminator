@@ -21,76 +21,6 @@ http.Response _jsonResponse(Object body, {int status = 200}) {
   );
 }
 
-class FakeUpdateFeed implements UpdateFeed {
-  FakeUpdateFeed({this.catalog, this.error, this.firmwareBytes});
-
-  UpdateCatalog? catalog;
-  UpdateException? error;
-  Uint8List? firmwareBytes;
-  bool closed = false;
-  int fetchCalls = 0;
-  int downloadCalls = 0;
-  bool corruptHash = false;
-
-  @override
-  Future<UpdateCatalog> fetchLatest() async {
-    fetchCalls++;
-    if (error != null) throw error!;
-    return catalog!;
-  }
-
-  @override
-  Future<Uint8List> downloadFirmware(
-    FirmwareReleaseInfo firmware, {
-    void Function(int received, int? total)? onProgress,
-  }) async {
-    downloadCalls++;
-    final source = firmwareBytes!;
-    final bytes = Uint8List.fromList(source);
-    if (corruptHash) bytes[10] ^= 0xFF;
-    onProgress?.call(bytes.length ~/ 2, bytes.length);
-    onProgress?.call(bytes.length, bytes.length);
-    return bytes;
-  }
-
-  @override
-  void close() {
-    closed = true;
-  }
-}
-
-UpdateCatalog _catalog({
-  String appVersion = '0.3.0',
-  String firmwareVersion = '0.2.0',
-  required Uint8List firmware,
-}) {
-  return UpdateCatalog(
-    tag: 'v$appVersion',
-    releaseUrl:
-        'https://github.com/hayatodzava/moon-illuminator/releases/tag/v$appVersion',
-    releaseNotes: 'Новая версия',
-    publishedAt: DateTime.utc(2026, 12, 25),
-    app: const AppReleaseInfo(
-      version: '0.3.0',
-      assetName: 'moon-app-0.3.0.apk',
-      apkUrl: 'https://github.com/hayatodzava/moon-illuminator/releases/download/v0.3.0/moon-app-0.3.0.apk',
-      size: 54321000,
-      releaseUrl:
-          'https://github.com/hayatodzava/moon-illuminator/releases/tag/v0.3.0',
-      notes: 'Новая версия приложения',
-    ),
-    firmware: FirmwareReleaseInfo(
-      version: firmwareVersion,
-      fileName: 'moon-controller-$firmwareVersion.bin',
-      downloadUrl:
-          'https://github.com/hayatodzava/moon-illuminator/releases/download/v$appVersion/moon-controller-$firmwareVersion.bin',
-      size: firmware.length,
-      sha256: sha256.convert(firmware).toString(),
-      notes: '82 светодиода и обновление по воздуху',
-    ),
-  );
-}
-
 void main() {
   group('версии и конфигурация', () {
     test('compareVersions сравнивает числовые компоненты, а не строки', () {
@@ -312,9 +242,9 @@ void main() {
         firmware[i] = i & 0xFF;
       }
       feed = FakeUpdateFeed(firmwareBytes: firmware);
-      feed.catalog = _catalog(firmware: firmware);
+      feed.catalog = makeUpdateCatalog(firmware: firmware);
       api = FakeMoonApi(status: makeStatus(version: '0.1.0'))
-        ..rebootVersionAfterUpload = '0.2.0';
+        ..rebootVersionAfterUpload = '0.3.0';
       controller = await startedController(
         api: api,
         firmwareRestartTimeout: const Duration(milliseconds: 500),
@@ -353,12 +283,12 @@ void main() {
       expect(await manager.openAppDownload(), isTrue);
       expect(opened, [
         Uri.parse(
-          'https://github.com/hayatodzava/moon-illuminator/releases/download/v0.3.0/moon-app-0.3.0.apk',
+          'https://github.com/hayatodzava/moon-illuminator/releases/download/v0.4.0/moon-app-0.4.0.apk',
         ),
       ]);
       expect(manager.urlError, isNull);
       expect(await manager.openReleasePage(), isTrue);
-      expect(opened.last.path, contains('/releases/tag/v0.3.0'));
+      expect(opened.last.path, contains('/releases/tag/v0.4.0'));
     });
 
     test('скачивает прошивку в память телефона, проверяет SHA-256 и загружает в лампу', () async {
@@ -379,8 +309,8 @@ void main() {
       expect(progressValues, contains(1.0));
       final downloaded = manager.downloadedFirmware;
       expect(downloaded, isNotNull);
-      expect(downloaded!.version, '0.2.0');
-      expect(downloaded.fileName, 'moon-controller-0.2.0.bin');
+      expect(downloaded!.version, '0.3.0');
+      expect(downloaded.fileName, 'moon-controller-0.3.0.bin');
       final file = File(downloaded.filePath);
       expect(await file.exists(), isTrue);
       expect(await file.length(), firmware.length);
@@ -389,13 +319,13 @@ void main() {
       await manager.uploadDownloadedFirmware();
       expect(api.uploadFirmwareCalls, 1);
       expect(api.uploadedFirmwareBytes, firmware);
-      expect(api.uploadedFirmwareName, 'moon-controller-0.2.0.bin');
+      expect(api.uploadedFirmwareName, 'moon-controller-0.3.0.bin');
       expect(manager.uploading, isFalse);
       expect(manager.uploadSuccess, isTrue);
       expect(manager.uploadError, isNull);
       expect(manager.firmwareUpdateAvailable, isFalse);
       expect(manager.appUpdateAvailable, isTrue);
-      expect(controller.status!.version, '0.2.0');
+      expect(controller.status!.version, '0.3.0');
     });
 
     test(

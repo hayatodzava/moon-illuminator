@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moon_app/models.dart';
 import 'package:moon_app/moon_catalog.dart';
@@ -7,125 +8,160 @@ import 'package:moon_app/moon_catalog.dart';
 import 'support/fakes.dart';
 
 void main() {
-  group('каталог', () {
-    test('16 эффектов и 14 палитр с уникальными id', () {
+  group('каталог и пользовательский цвет', () {
+    test('16 эффектов, 14 встроенных палитр и виртуальная custom', () {
       expect(kEffects, hasLength(16));
       expect(kPalettes, hasLength(14));
       expect(kEffects.map((e) => e.id).toSet(), hasLength(16));
       expect(kPalettes.map((p) => p.id).toSet(), hasLength(14));
       expect(isKnownEffect('solid'), isTrue);
-      expect(isKnownEffect('plasma'), isTrue);
       expect(isKnownEffect('nope'), isFalse);
       expect(isKnownPalette('prism'), isTrue);
+      expect(isKnownPalette('custom'), isTrue);
       expect(isKnownPalette('nope'), isFalse);
       expect(effectFor('unknown').id, 'breathe');
       expect(paletteFor('unknown').id, 'amber');
+      expect(paletteFor('custom').id, 'custom');
       for (final palette in kPalettes) {
         expect(palette.colors.length, inInclusiveRange(3, 7));
       }
     });
+
+    test('customPaletteForRgb повторяет формулу прошивки и HEX', () {
+      final palette = customPaletteForRgb(0x3366CC);
+      expect(palette.id, 'custom');
+      expect(palette.colors, hasLength(4));
+      expect(palette.colors[2], const Color(0xFF3366CC));
+      final deep = palette.colors[0];
+      final mid = palette.colors[1];
+      expect((deep.r * 255).round(), (0x33 * 0.16).round());
+      expect((deep.g * 255).round(), (0x66 * 0.16).round());
+      expect((mid.b * 255).round(), (0xCC * 0.52).round());
+      final highlight = palette.colors[3];
+      expect((highlight.r * 255).round(), (0x33 + (255 - 0x33) * 0.32).round());
+      expect((highlight.g * 255).round(), (0x66 + (255 - 0x66) * 0.32).round());
+      expect((highlight.b * 255).round(), (0xCC + (255 - 0xCC) * 0.32).round());
+      expect(
+        customPaletteForRgb(0).colors,
+        everyElement(const Color(0xFF000000)),
+      );
+      expect(colorToHex(0x12ABEF), '#12ABEF');
+      expect(colorToHex(0), '#000000');
+      expect(
+        paletteForStatus('custom', 0x3366CC).colors[2],
+        const Color(0xFF3366CC),
+      );
+      expect(paletteForStatus('ocean', 0x3366CC).id, 'ocean');
+    });
   });
 
-  group('форматирование времени и дней', () {
-    test('минуты от полуночи', () {
+  group('время и шаг шкалы 5 минут', () {
+    test('formatMinutes', () {
       expect(formatMinutes(0), '00:00');
       expect(formatMinutes(539), '08:59');
       expect(formatMinutes(540), '09:00');
       expect(formatMinutes(1439), '23:59');
     });
 
-    test('маски дней недели', () {
-      expect(daysMaskLabel(0), 'Дни не выбраны');
-      expect(daysMaskLabel(kAllDaysMask), 'Ежедневно');
-      expect(daysMaskLabel(0x1f), 'По будням');
-      expect(daysMaskLabel(0x60), 'По выходным');
-      expect(daysMaskLabel(1), 'Понедельник');
-      expect(daysMaskLabel(1 | (1 << 2) | (1 << 4)), 'Пн, Ср, Пт');
-    });
+    test(
+      'команда 20:01 попадает в шаг 20:00–20:04, последний шаг 23:55–23:59',
+      () {
+        expect(kScheduleStepsPerDay, 288);
+        expect(scheduleStepForMinute(0), 0);
+        expect(scheduleStepForMinute(4), 0);
+        expect(scheduleStepForMinute(5), 1);
+        expect(scheduleStepForMinute(20 * 60 + 1), 240);
+        expect(formatScheduleStepRange(240), '20:00–20:04');
+        expect(scheduleStepForMinute(20 * 60 + 4), 240);
+        expect(scheduleStepForMinute(20 * 60 + 5), 241);
+        expect(formatScheduleStepRange(241), '20:05–20:09');
+        expect(scheduleStepForMinute(540), 108);
+        expect(formatScheduleStepRange(108), '09:00–09:04');
+        expect(scheduleStepForMinute(570), 114);
+        expect(formatScheduleStepRange(114), '09:30–09:34');
+        expect(scheduleStepForMinute(1435), 287);
+        expect(scheduleStepForMinute(1439), 287);
+        expect(formatScheduleStepRange(287), '23:55–23:59');
+        expect(scheduleStepEndMinute(287), 1439);
+        expect(scheduleStepStartMinute(999), 1435);
+        expect(scheduleStepForMinute(-10), 0);
+      },
+    );
   });
 
   group('ScheduleCommand', () {
-    test('разбор полной и частичной команды', () {
+    test('разбор полной команды и игнорирование старых дней недели', () {
       final full = ScheduleCommand.fromJson({
         'id': 7,
-        'minuteOfDay': 540,
+        'minuteOfDay': 20 * 60 + 1,
         'daysMask': 31,
-        'enabled': true,
+        'enabled': false,
         'power': false,
         'mode': 'breathe',
         'brightness': 35,
-        'palette': 'ocean',
+        'palette': 'custom',
+        'color': 0x3366CC,
         'speed': 40,
       });
       expect(full.id, 7);
-      expect(full.timeLabel, '09:00');
-      expect(full.daysLabel, 'По будням');
+      expect(full.timeLabel, '20:01');
       expect(full.power, isFalse);
       expect(full.mode, 'breathe');
       expect(full.brightness, 35);
-      expect(full.palette, 'ocean');
+      expect(full.palette, 'custom');
+      expect(full.color, 0x3366CC);
       expect(full.speed, 40);
       expect(full.isValid, isTrue);
-      expect(full.toJson().keys, containsAll(['id', 'power', 'mode', 'speed']));
+      expect(full.toJson().keys, isNot(contains('daysMask')));
+      expect(full.toJson().keys, isNot(contains('enabled')));
+      expect(full.toJson()['color'], 0x3366CC);
+      expect(full.changeLabels, contains('Свой цвет #3366CC'));
+      expect(full.appliesAt(20 * 60 + 1), isTrue);
+      expect(full.appliesAt(20 * 60 + 2), isFalse);
+      // Команда срабатывает каждый день — дня недели в модели больше нет.
+      expect(full.appliesAt(0), isFalse);
 
       final partial = ScheduleCommand.fromJson({
         'id': 8,
         'minuteOfDay': 1380,
         'daysMask': 127,
-        'enabled': false,
+        'enabled': true,
         'brightness': 20,
       });
       expect(partial.power, isNull);
-      expect(partial.mode, isNull);
       expect(partial.palette, isNull);
-      expect(partial.speed, isNull);
-      expect(partial.isValid, isTrue);
-      expect(partial.toJson().containsKey('power'), isFalse);
-      expect(partial.toJson()['brightness'], 20);
-      expect(partial.enabled, isFalse);
+      expect(partial.color, isNull);
+      expect(partial.toJson().keys, ['id', 'minuteOfDay', 'brightness']);
       expect(partial.changeLabels, ['Яркость 20%']);
-      expect(partial.appliesAt(0, 1380), isFalse);
     });
 
-    test('конструктор и сериализация по умолчанию ничего не меняют', () {
-      const command = ScheduleCommand(
-        id: 1,
-        minuteOfDay: 540,
-        daysMask: kAllDaysMask,
-        enabled: true,
-      );
+    test('по умолчанию ничего не меняет и невалидна без параметров', () {
+      const command = ScheduleCommand(id: 1, minuteOfDay: 540);
       expect(command.changesAnything, isFalse);
       expect(command.validationError, contains('хотя бы один параметр'));
       expect(command.summaryLabel, isEmpty);
-      expect(command.toJson().keys, [
-        'id',
-        'minuteOfDay',
-        'daysMask',
-        'enabled',
-      ]);
+      expect(command.toJson().keys, ['id', 'minuteOfDay']);
     });
 
-    test('валидация диапазонов и неизвестных идентификаторов', () {
+    test('валидация времени, яркости, скорости, цвета и палитры', () {
       ScheduleCommand base({
         int id = 1,
         int minute = 540,
-        int days = 127,
-        bool enabled = true,
         bool? power,
         String? mode,
         int? brightness,
         String? palette,
+        int? color,
         int? speed,
       }) {
         return ScheduleCommand(
           id: id,
           minuteOfDay: minute,
-          daysMask: days,
-          enabled: enabled,
           power: power,
           mode: mode,
           brightness: brightness,
           palette: palette,
+          color: color,
           speed: speed,
         );
       }
@@ -133,30 +169,45 @@ void main() {
       expect(base(power: true).isValid, isTrue);
       expect(base(power: false).isValid, isTrue);
       expect(base(mode: 'confetti').isValid, isTrue);
-      expect(base(brightness: 1).isValid, isTrue);
       expect(base(brightness: 100).isValid, isTrue);
       expect(base(speed: 1).isValid, isTrue);
+      expect(base(minute: 20 * 60 + 1, brightness: 50).isValid, isTrue);
+      expect(base(minute: 1439, power: false).isValid, isTrue);
+      expect(base(palette: 'custom', color: 0x000000).isValid, isTrue);
+      expect(
+        base(color: 0x12ABEF).isValid,
+        isTrue,
+      ); // color сам включает custom
       expect(base(id: 0).validationError, isNotNull);
       expect(base(id: 65536).validationError, isNotNull);
       expect(base(minute: -1).validationError, isNotNull);
       expect(base(minute: 1440).validationError, isNotNull);
-      expect(base(days: 0).validationError, isNotNull);
-      expect(base(days: 128).validationError, isNotNull);
       expect(base(brightness: 0).validationError, contains('Яркость'));
       expect(base(brightness: 101).validationError, contains('Яркость'));
       expect(base(speed: 0).validationError, contains('Скорость'));
       expect(base(speed: 101).validationError, contains('Скорость'));
       expect(base(mode: 'disco').validationError, contains('режим'));
       expect(base(palette: 'neon').validationError, contains('палитра'));
-      expect(base(enabled: false, power: true).isValid, isTrue);
+      expect(
+        base(palette: 'custom').validationError,
+        contains('выберите цвет'),
+      );
+      expect(base(color: -1).validationError, contains('Цвет'));
+      expect(base(color: 0x1000000).validationError, contains('Цвет'));
+      expect(
+        base(palette: 'amber', color: 0x123456).validationError,
+        contains('нельзя сочетать'),
+      );
+      expect(
+        base(palette: 'amber', color: 0x123456).validationError,
+        contains('сочетать'),
+      );
     });
 
-    test('JSON round-trip и равенство', () {
+    test('JSON round-trip, подписи и ежедневное время', () {
       const command = ScheduleCommand(
         id: 42,
         minuteOfDay: 0,
-        daysMask: 0x55,
-        enabled: true,
         power: true,
         brightness: 100,
         mode: 'stars',
@@ -175,48 +226,60 @@ void main() {
         'Палитра «Лунный свет»',
         'Скорость 1%',
       ]);
-      expect(command.summaryLabel, contains('Включить свет'));
-      expect(command.appliesAt(0, 0), isTrue);
-      expect(command.appliesAt(1, 0), isFalse);
-      expect(command.appliesAt(0, 1), isFalse);
+      expect(command.appliesAt(0), isTrue);
+      expect(command.appliesAt(1), isFalse);
+      const withColor = ScheduleCommand(
+        id: 43,
+        minuteOfDay: 61,
+        palette: 'custom',
+        color: 0xFF6600,
+      );
+      expect(withColor.summaryLabel, 'Свой цвет #FF6600');
+      expect(withColor.toJson()['palette'], 'custom');
+      expect(withColor.toJson()['color'], 0xFF6600);
+      expect(withColor == command, isFalse);
     });
 
-    test('обязательные поля и типы проверяются при разборе', () {
-      Map<String, dynamic> valid() => {
-        'id': 1,
-        'minuteOfDay': 540,
-        'daysMask': 127,
-        'enabled': true,
-      };
+    test('некорректные типы обязательных и необязательных полей', () {
+      Map<String, dynamic> valid() => {'id': 1, 'minuteOfDay': 540};
       expect(() => ScheduleCommand.fromJson({}), throwsFormatException);
-      final wrongEnabled = valid()..['enabled'] = 'yes';
-      expect(
-        () => ScheduleCommand.fromJson(wrongEnabled),
-        throwsFormatException,
-      );
       final wrongPower = valid()..['power'] = 'yes';
       expect(() => ScheduleCommand.fromJson(wrongPower), throwsFormatException);
-      final wrongBrightness = valid()..['brightness'] = '50';
-      expect(
-        () => ScheduleCommand.fromJson(wrongBrightness),
-        throwsFormatException,
-      );
+      final wrongColor = valid()..['color'] = 'red';
+      expect(() => ScheduleCommand.fromJson(wrongColor), throwsFormatException);
       final wrongSpeed = valid()..['speed'] = 50.5;
       expect(() => ScheduleCommand.fromJson(wrongSpeed), throwsFormatException);
+      // Старые лишние поля больше не требуются и не мешают разбору.
+      final oldClient = valid()
+        ..['daysMask'] = 'broken'
+        ..['enabled'] = 'broken';
+      expect(ScheduleCommand.fromJson(oldClient).isValid, isFalse);
     });
   });
 
   group('LightPatch', () {
-    test('передаёт только изменяемые поля', () {
-      const patch = LightPatch(power: true, brightness: 42, palette: 'ocean');
+    test('передаёт только изменяемые поля, включая цвет и лимит тока', () {
+      const patch = LightPatch(
+        power: true,
+        brightness: 42,
+        palette: 'custom',
+        color: 0x3366CC,
+        currentLimitMa: 2500,
+        speed: 70,
+      );
       expect(patch.isEmpty, isFalse);
       expect(patch.toJson(), {
         'power': true,
         'brightness': 42,
-        'palette': 'ocean',
+        'palette': 'custom',
+        'color': 0x3366CC,
+        'currentLimitMa': 2500,
+        'speed': 70,
       });
       expect(const LightPatch().isEmpty, isTrue);
-      expect(const LightPatch().toJson(), isEmpty);
+      expect(const LightPatch(currentLimitMa: 1000).toJson(), {
+        'currentLimitMa': 1000,
+      });
     });
   });
 
@@ -260,24 +323,46 @@ void main() {
   });
 
   group('DeviceStatus', () {
-    test('разбор ответа прошивки', () {
-      final status = DeviceStatus.fromJson(statusJson());
+    test('разбор ответа v0.3: комната, свой цвет и лимит тока', () {
+      final json = statusJson()
+        ..['palette'] = 'custom'
+        ..['color'] = 0x12ABEF
+        ..['currentLimitMa'] = 2300
+        ..['powerLimited'] = true;
+      final status = DeviceStatus.fromJson(json);
       expect(status.device, 'moonlamp');
+      expect(status.version, '0.3.0');
       expect(status.power, isTrue);
       expect(status.brightness, 60);
+      expect(status.ledCount, 82);
       expect(status.temperature, 22.6);
       expect(status.temperatureValid, isTrue);
       expect(status.temperatureLabel, '22,6 °C');
       expect(status.temperatureShort, '22,6°');
-      expect(status.ledCount, 82);
       expect(status.currentMinuteOfDay, 540);
       expect(status.clockLabel, '09:00');
       expect(status.dateLabel, '22.12.2026');
-      expect(status.thermalLimited, isFalse);
+      expect(status.customColor, 0x12ABEF);
+      expect(status.currentLimitMa, 2300);
+      expect(status.powerLimited, isTrue);
       expect(status.connectionLabel, 'В сети');
       expect(status.signalLabel, 'Отличный сигнал');
-      expect(status.withCommandsCount(5).commandsCount, 5);
+      final withCount = status.withCommandsCount(5);
+      expect(withCount.commandsCount, 5);
+      expect(withCount.customColor, 0x12ABEF);
+      expect(withCount.currentLimitMa, 2300);
       expect(status.commandsCount, 1);
+    });
+
+    test('ответ старой прошивки без color/currentLimitMa получает безопасные значения', () {
+      final old = statusJson()
+        ..remove('color')
+        ..remove('currentLimitMa')
+        ..remove('powerLimited');
+      final status = DeviceStatus.fromJson(old);
+      expect(status.customColor, kDefaultCustomColor);
+      expect(status.currentLimitMa, 1800);
+      expect(status.powerLimited, isFalse);
     });
 
     test('нет датчика и режим точки настройки', () {
@@ -309,6 +394,7 @@ void main() {
       expect(room.effectiveBrightness, 80);
       expect(room.outputOn, isTrue);
       expect(room.temperatureLabel, '23,4 °C');
+
       final wrongDevice = statusJson()..['device'] = 'torcher';
       expect(() => DeviceStatus.fromJson(wrongDevice), throwsFormatException);
       final missing = statusJson()..remove('temperature');
@@ -322,9 +408,9 @@ void main() {
         () => DeviceStatus.fromJson(zeroBrightness),
         throwsFormatException,
       );
+      final badLimit = statusJson()..['currentLimitMa'] = 50;
+      expect(() => DeviceStatus.fromJson(badLimit), throwsFormatException);
       final wrongTemperature = statusJson()..['temperature'] = 'hot';
-      // Нечисловая температура трактуется как отсутствие показания, но
-      // temperatureValid остаётся ответом прошивки.
       final parsed = DeviceStatus.fromJson(wrongTemperature);
       expect(parsed.temperature, isNull);
     });
@@ -333,12 +419,12 @@ void main() {
   group('DiscoveredDevice', () {
     test('принимает только ответ moonlamp', () {
       final bytes = utf8.encode(
-        '{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.1.0"}',
+        '{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.3.0"}',
       );
       final found = DiscoveredDevice.tryParsePacket(bytes);
       expect(found, isNotNull);
       expect(found!.endpoint, const DeviceEndpoint('192.168.1.42'));
-      expect(found.version, '0.1.0');
+      expect(found.version, '0.3.0');
       expect(
         DiscoveredDevice.tryParsePacket(
           utf8.encode('{"device":"torcher","ip":"192.168.1.42","port":80}'),

@@ -61,7 +61,7 @@ Future<(MoonController, FakeMoonApi)> _pumpSchedule(
 
 double _timelineY(WidgetTester tester, int minute) {
   final topLeft = tester.getTopLeft(find.byKey(const Key('schedule-timeline')));
-  return topLeft.dy + 28.0 + minute * 7.0;
+  return topLeft.dy + 26.0 + scheduleStepForMinute(minute) * 18.0;
 }
 
 void main() {
@@ -77,13 +77,7 @@ void main() {
           api: FakeMoonApi(
             status: makeStatus(power: true, brightness: 60),
             commands: const [
-              ScheduleCommand(
-                id: 1,
-                minuteOfDay: 540,
-                daysMask: kAllDaysMask,
-                enabled: true,
-                brightness: 30,
-              ),
+              ScheduleCommand(id: 1, minuteOfDay: 540, brightness: 30),
             ],
           ),
         );
@@ -95,7 +89,7 @@ void main() {
         expect(find.byKey(const Key('effect-meteor')), findsOneWidget);
         expect(find.byKey(const Key('effect-confetti')), findsOneWidget);
         expect(find.byKey(const Key('open-schedule')), findsOneWidget);
-        expect(find.textContaining('82 LED'), findsOneWidget);
+        expect(find.textContaining('Луна · 82 LED'), findsOneWidget);
         expect(find.textContaining('22,6 °C в комнате'), findsOneWidget);
         expect(controller.status!.temperatureLabel, '22,6 °C');
 
@@ -282,25 +276,11 @@ void main() {
     FakeMoonApi scheduleApi() => FakeMoonApi(
       status: makeStatus(localTime: '2026-12-22 09:00:00'),
       commands: const [
-        ScheduleCommand(
-          id: 1,
-          minuteOfDay: 540,
-          daysMask: kAllDaysMask,
-          enabled: true,
-          brightness: 30,
-        ),
-        ScheduleCommand(
-          id: 2,
-          minuteOfDay: 540,
-          daysMask: 0x1F,
-          enabled: false,
-          power: false,
-        ),
+        ScheduleCommand(id: 1, minuteOfDay: 540, brightness: 30),
+        ScheduleCommand(id: 2, minuteOfDay: 540, power: false),
         ScheduleCommand(
           id: 5,
           minuteOfDay: 720,
-          daysMask: kAllDaysMask,
-          enabled: true,
           mode: 'stars',
           palette: 'ocean',
         ),
@@ -313,13 +293,13 @@ void main() {
       final (_, _) = await _pumpSchedule(tester, api: scheduleApi());
       final timeline = find.byKey(const Key('schedule-timeline'));
       expect(timeline, findsOneWidget);
-      expect(tester.getSize(timeline).height, greaterThan(10000));
+      expect(tester.getSize(timeline).height, greaterThan(5000));
       final scrollable = tester.state<ScrollableState>(
         find.ancestor(of: timeline, matching: find.byType(Scrollable)).first,
       );
-      expect(scrollable.position.maxScrollExtent, greaterThan(8500));
+      expect(scrollable.position.maxScrollExtent, greaterThan(3800));
       // Открытие подводит шкалу к текущему времени (около 09:00).
-      expect(scrollable.position.pixels, greaterThan(3000));
+      expect(scrollable.position.pixels, greaterThan(1500));
       final before = scrollable.position.pixels;
       await tester.dragFrom(const Offset(200, 350), const Offset(0, -180));
       await tester.pumpAndSettle();
@@ -349,11 +329,10 @@ void main() {
         await tester.pumpAndSettle();
         final panel = find.byKey(const Key('minute-panel'));
         expect(panel, findsOneWidget);
-        expect(find.text('09:00'), findsOneWidget);
-        expect(find.text('2 команды на это время'), findsOneWidget);
+        expect(find.text('09:00–09:04'), findsWidgets);
+        expect(find.text('2 команды · 09:00–09:04'), findsOneWidget);
         expect(find.byKey(const Key('edit-command-1')), findsOneWidget);
         expect(find.byKey(const Key('edit-command-2')), findsOneWidget);
-        expect(find.textContaining('выключена'), findsOneWidget);
         expect(find.byType(ModalBarrier).evaluate().length, barriersBefore);
         expect(FocusManager.instance.primaryFocus, same(focusBefore));
 
@@ -363,7 +342,7 @@ void main() {
         await tester.tapAt(Offset(210, y0930));
         await tester.pumpAndSettle();
         expect(panel, findsOneWidget);
-        expect(find.text('09:30'), findsOneWidget);
+        expect(find.text('09:30–09:34'), findsWidgets);
         expect(find.textContaining('команд пока нет'), findsOneWidget);
         expect(find.byKey(const Key('edit-command-1')), findsNothing);
         expect(find.byType(ModalBarrier).evaluate().length, barriersBefore);
@@ -409,13 +388,7 @@ void main() {
         await tester.tap(find.byKey(const Key('editor-save')));
         await tester.pumpAndSettle();
         expect(api.savedSchedules, hasLength(1));
-        const expected = ScheduleCommand(
-          id: 6,
-          minuteOfDay: 570,
-          daysMask: kAllDaysMask,
-          enabled: true,
-          power: true,
-        );
+        const expected = ScheduleCommand(id: 6, minuteOfDay: 570, power: true);
         expect(api.savedSchedules.single, hasLength(4));
         expect(api.savedSchedules.single, contains(expected));
         expect(controller.commands, contains(expected));
@@ -429,9 +402,9 @@ void main() {
         // После сохранения снова видна шкала с открытым меню 09:30 и новой карточкой.
         expect(find.byKey(const Key('schedule-timeline')), findsOneWidget);
         expect(find.byKey(const Key('minute-panel')), findsOneWidget);
-        expect(find.text('09:30'), findsOneWidget);
+        expect(find.text('09:30–09:34'), findsWidgets);
         expect(find.byKey(const Key('edit-command-6')), findsOneWidget);
-        expect(find.text('1 команда на это время'), findsOneWidget);
+        expect(find.text('1 команда · 09:30–09:34'), findsOneWidget);
       },
     );
 
@@ -468,7 +441,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Команда'), findsOneWidget);
-        expect(find.text('09:00'), findsOneWidget);
+        expect(
+          find.text('09:00'),
+          findsOneWidget,
+        ); // карточка времени редактора
         expect(
           tester.widget<Switch>(find.byKey(const Key('toggle-power'))).value,
           isFalse,
@@ -530,7 +506,7 @@ void main() {
         expect(controller.status!.commandsCount, 2);
         expect(find.byKey(const Key('edit-command-1')), findsNothing);
         expect(find.byKey(const Key('edit-command-2')), findsOneWidget);
-        expect(find.text('1 команда на это время'), findsOneWidget);
+        expect(find.text('1 команда · 09:00–09:04'), findsOneWidget);
       },
     );
   });
@@ -538,4 +514,4 @@ void main() {
 
 // Нижняя граница maxScrollExtent: высота шкалы (10136) + нижний отступ (28)
 // минус высота видимой области. В тесте проверяем только разумный минимум.
-const double timelineHeightMinusViewport = 8500;
+const double timelineHeightMinusViewport = 3800;

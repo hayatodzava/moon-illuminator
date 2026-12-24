@@ -56,7 +56,7 @@ using moon::Rgb;
 namespace {
 
 const uint32_t STORAGE_MAGIC = 0x4D4F4F4EUL;  // "MOON"
-const uint16_t STORAGE_VERSION = 1;
+const uint16_t STORAGE_VERSION = 3;
 
 #pragma pack(push, 1)
 struct PersistedConfig {
@@ -65,15 +65,51 @@ struct PersistedConfig {
   char wifiSsid[33];
   char wifiPassword[65];
   LightState state;
+  uint16_t currentLimitMa;
   uint8_t commandCount;
   uint8_t reserved;
   Command commands[moon::MAX_COMMANDS];
+  uint32_t crc;
+};
+
+// Старые раскладки EEPROM (v0.2.0 и совместимая первая версия) только для
+// миграции: Wi‑Fi, команды и состояние переносятся без потери настроек.
+struct OldLightStateV1 {
+  uint8_t power;
+  uint8_t brightness;
+  uint8_t mode;
+  uint8_t palette;
+  uint8_t speed;
+};
+struct OldCommandV1 {
+  uint16_t id;
+  uint16_t minuteOfDay;
+  uint8_t daysMask;
+  uint8_t enabled;
+  uint8_t changes;
+  uint8_t power;
+  uint8_t mode;
+  uint8_t brightness;
+  uint8_t palette;
+  uint8_t speed;
+};
+struct PersistedConfigV1 {
+  uint32_t magic;
+  uint16_t version;
+  char wifiSsid[33];
+  char wifiPassword[65];
+  OldLightStateV1 state;
+  uint8_t commandCount;
+  uint8_t reserved;
+  OldCommandV1 commands[moon::MAX_COMMANDS];
   uint32_t crc;
 };
 #pragma pack(pop)
 
 static_assert(sizeof(PersistedConfig) <= cfg::EEPROM_BYTES,
               "EEPROM reserves too few bytes");
+static_assert(sizeof(PersistedConfigV1) <= cfg::EEPROM_BYTES,
+              "old EEPROM layout must fit");
 static_assert(cfg::LED_COUNT >= 1 && cfg::LED_COUNT <= 96,
               "LED_COUNT must be in 1..96");
 
@@ -142,6 +178,7 @@ PersistedConfig makeDefaultConfig() {
   c.wifiSsid[0] = '\0';
   c.wifiPassword[0] = '\0';
   c.state = moon::defaultState();
+  c.currentLimitMa = cfg::CURRENT_LIMIT_MA;
   c.commandCount = 0;
   c.reserved = 0;
   c.crc = 0;
@@ -155,14 +192,17 @@ bool hasTerminator(const char* text, size_t capacity) {
   return false;
 }
 
-bool isValidPersisted(const PersistedConfig& c) {
-  if (c.magic != STORAGE_MAGIC || c.version != STORAGE_VERSION) return false;
+bool hasValidContents(const PersistedConfig& c) {
   if (c.commandCount > moon::MAX_COMMANDS) return false;
   if (!hasTerminator(c.wifiSsid, sizeof(c.wifiSsid)) ||
       !hasTerminator(c.wifiPassword, sizeof(c.wifiPassword))) {
     return false;
   }
   if (c.wifiSsid[0] == '\0' && c.wifiPassword[0] != '\0') return false;
+  if (c.currentLimitMa < cfg::CURRENT_LIMIT_MIN_MA ||
+      c.currentLimitMa > cfg::CURRENT_LIMIT_MAX_MA) {
+    return false;
+  }
   if (!moon::isValidState(c.state)) return false;
   for (uint8_t i = 0; i < c.commandCount; ++i) {
     if (!moon::isValidCommand(c.commands[i])) return false;
@@ -170,6 +210,12 @@ bool isValidPersisted(const PersistedConfig& c) {
       if (c.commands[j].id == c.commands[i].id) return false;
     }
   }
+  return true;
+}
+
+bool isValidPersisted(const PersistedConfig& c) {
+  if (c.magic != STORAGE_MAGIC || c.version != STORAGE_VERSION) return false;
+  if (!hasValidContents(c)) return false;
   const uint32_t expected =
       crc32(reinterpret_cast<const uint8_t*>(&c), offsetof(PersistedConfig, crc));
   return expected == c.crc;
@@ -203,6 +249,65 @@ void loadConfig() {
                   config.commandCount);
     return;
   }
+
+  // Миграция v1 (прошивка v0.2.0): сохраняем Wi‑Fi, свет и команды. Дни
+  // недели и enabled больше не существуют — все команды становятся ежедневными.
+  PersistedConfigV1 old{};
+  EEPROM.get(0, old);
+  if (old.magic == STORAGE_MAGIC && old.version == 1 &&
+      old.commandCount <= moon::MAX_COMMANDS &&
+      hasTerminator(old.wifiSsid, sizeof(old.wifiSsid)) &&
+      hasTerminator(old.wifiPassword, sizeof(old.wifiPassword)) &&
+      !(old.wifiSsid[0] == '\0' && old.wifiPassword[0] != '\0') &&
+      old.state.power <= 1 && old.state.brightness >= 1 &&
+      old.state.brightness <= 100 && old.state.mode < moon::MODE_COUNT &&
+      old.state.palette < moon::PALETTE_COUNT && old.state.speed >= 1 &&
+      old.state.speed <= 100) {
+    const uint32_t oldCrc =
+        crc32(reinterpret_cast<const uint8_t*>(&old),
+              offsetof(PersistedConfigV1, crc));
+    if (oldCrc == old.crc) {
+      PersistedConfig migrated = makeDefaultConfig();
+      memcpy(migrated.wifiSsid, old.wifiSsid, sizeof(migrated.wifiSsid));
+      memcpy(migrated.wifiPassword, old.wifiPassword,
+             sizeof(migrated.wifiPassword));
+      migrated.state.power = old.state.power;
+      migrated.state.brightness = old.state.brightness;
+      migrated.state.mode = old.state.mode;
+      migrated.state.palette = old.state.palette;
+      migrated.state.speed = old.state.speed;
+      migrated.currentLimitMa = cfg::CURRENT_LIMIT_MA;
+      migrated.commandCount = old.commandCount;
+      for (uint8_t i = 0; i < old.commandCount; ++i) {
+        const OldCommandV1& src = old.commands[i];
+        Command dst{};
+        dst.id = src.id;
+        dst.minuteOfDay = src.minuteOfDay;
+        dst.changes = src.changes;
+        dst.power = src.power;
+        dst.mode = src.mode;
+        dst.brightness = src.brightness;
+        dst.palette = src.palette;
+        dst.speed = src.speed;
+        dst.customColor = 0;
+        migrated.commands[i] = dst;
+      }
+      if (hasValidContents(migrated)) {
+        PersistedConfig committed = migrated;
+        if (writeCandidate(committed)) {
+          config = committed;
+          Serial.printf("EEPROM: migrated v1 -> v3; Wi-Fi %s, commands %u (now daily)\n",
+                        config.wifiSsid[0] != '\0' ? "kept" : "empty",
+                        config.commandCount);
+        } else {
+          config = migrated;
+          Serial.println(F("EEPROM: v1 read OK but migration write failed; using in RAM"));
+        }
+        return;
+      }
+    }
+  }
+
   config = makeDefaultConfig();
   Serial.println(F("EEPROM: no valid config; starting with empty Wi-Fi and no commands"));
 }
@@ -246,10 +351,6 @@ bool readLocalTime(time_t now, struct tm* local) {
   if (!clockIsValid(now) || local == nullptr) return false;
   localtime_r(&now, local);
   return true;
-}
-
-uint8_t mondayWeekday(const struct tm& local) {
-  return static_cast<uint8_t>((local.tm_wday + 6) % 7);
 }
 
 uint16_t minuteOfDay(const struct tm& local) {
@@ -428,7 +529,6 @@ void serviceSchedule() {
   }
   struct tm local{};
   readLocalTime(now, &local);
-  const uint8_t weekday = mondayWeekday(local);
   const uint16_t minute = minuteOfDay(local);
   const int64_t key = static_cast<int64_t>(now) / 60;
 
@@ -444,7 +544,7 @@ void serviceSchedule() {
     }
     LightState next = config.state;
     const uint8_t applied = moon::applyCommandsAtMinute(
-        config.commands, config.commandCount, weekday, minute, next);
+        config.commands, config.commandCount, minute, next);
     if (applied > 0 && !moon::statesEqual(next, config.state)) {
       config.state = next;
       forceRedraw = true;
@@ -474,8 +574,15 @@ void serviceLeds(uint32_t now) {
   }
 
   const uint8_t effective = effectiveBrightnessPercent();
-  const moon::Palette& palette = moon::PALETTES[config.state.palette];
-  renderer.render(config.state.mode, palette, cfg::LED_COUNT, now,
+  moon::Palette customPalette{};
+  const moon::Palette* palette = nullptr;
+  if (config.state.palette == moon::PALETTE_CUSTOM_INDEX) {
+    customPalette = moon::makeCustomPalette(config.state.customColor);
+    palette = &customPalette;
+  } else {
+    palette = &moon::PALETTES[config.state.palette];
+  }
+  renderer.render(config.state.mode, *palette, cfg::LED_COUNT, now,
                   config.state.speed, frameBuffer);
   for (uint16_t i = 0; i < cfg::LED_COUNT; ++i) {
     leds[i] = CRGB(frameBuffer[i].r, frameBuffer[i].g, frameBuffer[i].b);
@@ -656,7 +763,7 @@ const char* modeName(uint8_t mode) {
 }
 
 const char* paletteName(uint8_t palette) {
-  return palette < moon::PALETTE_COUNT ? moon::PALETTE_IDS[palette] : "";
+  return palette < moon::PALETTE_ID_COUNT ? moon::PALETTE_IDS[palette] : "";
 }
 
 void sendState() {
@@ -683,7 +790,10 @@ void sendState() {
   doc["brightness"] = config.state.brightness;
   doc["mode"] = modeName(config.state.mode);
   doc["palette"] = paletteName(config.state.palette);
+  doc["color"] = config.state.customColor;
   doc["speed"] = config.state.speed;
+  doc["currentLimitMa"] = config.currentLimitMa;
+  doc["powerLimited"] = FastLED.isPowerLimited();
   doc["outputOn"] = outputIsOn();
   doc["effectiveBrightness"] = effectiveBrightnessPercent();
   doc["ledCount"] = cfg::LED_COUNT;
@@ -740,13 +850,17 @@ void handleGetCatalog() {
   JsonArray modes = doc["modes"].to<JsonArray>();
   for (uint8_t i = 0; i < moon::MODE_COUNT; ++i) modes.add(moon::MODE_IDS[i]);
   JsonArray palettes = doc["palettes"].to<JsonArray>();
-  for (uint8_t i = 0; i < moon::PALETTE_COUNT; ++i) {
+  for (uint8_t i = 0; i < moon::PALETTE_ID_COUNT; ++i) {
     palettes.add(moon::PALETTE_IDS[i]);
   }
   sendJsonDocument(200, doc);
 }
 
 void handlePutState() {
+  if (otaActive) {
+    sendError(409, "update_in_progress");
+    return;
+  }
   if (!server.hasArg("plain")) {
     sendError(400, "missing_body");
     return;
@@ -765,6 +879,8 @@ void handlePutState() {
   JsonObject object = doc.as<JsonObject>();
   LightState next = config.state;
   uint8_t fields = 0;
+  bool paletteSpecified = false;
+  bool colorSpecified = false;
 
   if (!object["power"].isNull()) {
     if (!object["power"].is<bool>()) {
@@ -811,7 +927,30 @@ void handlePutState() {
       return;
     }
     next.palette = static_cast<uint8_t>(index);
+    paletteSpecified = true;
     ++fields;
+  }
+  if (!object["color"].isNull()) {
+    if (!object["color"].is<int>()) {
+      sendError(400, "invalid_color");
+      return;
+    }
+    const int value = object["color"].as<int>();
+    if (value < 0 || static_cast<uint32_t>(value) > moon::COLOR_MASK) {
+      sendError(400, "color_out_of_range");
+      return;
+    }
+    next.customColor = static_cast<uint32_t>(value);
+    colorSpecified = true;
+    ++fields;
+  }
+  if (colorSpecified) {
+    if (paletteSpecified && next.palette != moon::PALETTE_CUSTOM_INDEX) {
+      sendError(400, "color_requires_custom_palette");
+      return;
+    }
+    // Удобство для клиентов: один color без palette сразу включает "custom".
+    next.palette = moon::PALETTE_CUSTOM_INDEX;
   }
   if (!object["speed"].isNull()) {
     if (!object["speed"].is<int>()) {
@@ -826,6 +965,23 @@ void handlePutState() {
     next.speed = static_cast<uint8_t>(value);
     ++fields;
   }
+  bool currentLimitChanged = false;
+  uint16_t nextCurrentLimit = config.currentLimitMa;
+  if (!object["currentLimitMa"].isNull()) {
+    if (!object["currentLimitMa"].is<int>()) {
+      sendError(400, "invalid_current_limit");
+      return;
+    }
+    const int value = object["currentLimitMa"].as<int>();
+    if (value < cfg::CURRENT_LIMIT_MIN_MA ||
+        value > cfg::CURRENT_LIMIT_MAX_MA) {
+      sendError(400, "current_limit_out_of_range");
+      return;
+    }
+    nextCurrentLimit = static_cast<uint16_t>(value);
+    currentLimitChanged = true;
+    ++fields;
+  }
   if (fields == 0) {
     sendError(400, "no_supported_fields");
     return;
@@ -837,15 +993,21 @@ void handlePutState() {
 
   PersistedConfig candidate = config;
   candidate.state = next;
+  if (currentLimitChanged) candidate.currentLimitMa = nextCurrentLimit;
   if (!commitCandidate(candidate)) {
     sendError(500, "storage_write_failed");
     return;
   }
   stateSavePending = false;
   forceRedraw = true;
-  Serial.printf("State: power=%u brightness=%u mode=%s palette=%s speed=%u\n",
+  if (currentLimitChanged) {
+    FastLED.setMaxPowerInVoltsAndMilliamps(5, config.currentLimitMa);
+  }
+  Serial.printf("State: power=%u brightness=%u mode=%s palette=%s color=#%06lX speed=%u limit=%umA\n",
                 next.power, next.brightness, modeName(next.mode),
-                paletteName(next.palette), next.speed);
+                paletteName(next.palette),
+                static_cast<unsigned long>(next.customColor), next.speed,
+                config.currentLimitMa);
   sendState();
 }
 
@@ -853,8 +1015,10 @@ void addCommandToArray(JsonArray array, const Command& command) {
   JsonObject item = array.add<JsonObject>();
   item["id"] = command.id;
   item["minuteOfDay"] = command.minuteOfDay;
-  item["daysMask"] = command.daysMask;
-  item["enabled"] = command.enabled != 0;
+  // Совместимость с приложением v0.2.0: поля читаются, но дней недели и
+  // отключения команд в v0.3.0 больше нет — все команды ежедневные.
+  item["daysMask"] = 127;
+  item["enabled"] = true;
   if (command.changes & moon::CHANGE_POWER) item["power"] = command.power != 0;
   if (command.changes & moon::CHANGE_MODE) item["mode"] = modeName(command.mode);
   if (command.changes & moon::CHANGE_BRIGHTNESS) {
@@ -862,6 +1026,9 @@ void addCommandToArray(JsonArray array, const Command& command) {
   }
   if (command.changes & moon::CHANGE_PALETTE) {
     item["palette"] = paletteName(command.palette);
+    if (command.palette == moon::PALETTE_CUSTOM_INDEX) {
+      item["color"] = command.customColor;
+    }
   }
   if (command.changes & moon::CHANGE_SPEED) item["speed"] = command.speed;
 }
@@ -893,6 +1060,10 @@ bool parseOptionalBool(JsonObject object, const char* key, uint8_t& out,
 }
 
 void handlePutSchedule() {
+  if (otaActive) {
+    sendError(409, "update_in_progress");
+    return;
+  }
   if (!server.hasArg("plain")) {
     sendError(400, "missing_body");
     return;
@@ -924,24 +1095,22 @@ void handlePutSchedule() {
       return;
     }
     JsonObject object = value.as<JsonObject>();
-    if (!object["id"].is<int>() || !object["minuteOfDay"].is<int>() ||
-        !object["daysMask"].is<int>() || !object["enabled"].is<bool>()) {
+    // daysMask/enabled от старых клиентов игнорируются: команды ежедневные.
+    if (!object["id"].is<int>() || !object["minuteOfDay"].is<int>()) {
       sendError(400, "invalid_command_required_fields");
       return;
     }
     const int id = object["id"].as<int>();
     const int minute = object["minuteOfDay"].as<int>();
-    const int daysMask = object["daysMask"].as<int>();
-    if (id < 1 || id > 65535 || minute < 0 || minute >= 1440 ||
-        daysMask < 1 || daysMask > moon::ALL_DAYS_MASK) {
+    if (id < 1 || id > 65535 || minute < 0 || minute >= 1440) {
       sendError(400, "command_value_out_of_range");
       return;
     }
     Command c{};
     c.id = static_cast<uint16_t>(id);
     c.minuteOfDay = static_cast<uint16_t>(minute);
-    c.daysMask = static_cast<uint8_t>(daysMask);
-    c.enabled = object["enabled"].as<bool>() ? 1 : 0;
+    bool paletteSpecified = false;
+    bool colorSpecified = false;
 
     bool present = false;
     bool invalid = false;
@@ -1001,7 +1170,33 @@ void handlePutSchedule() {
         return;
       }
       c.palette = static_cast<uint8_t>(index);
+      paletteSpecified = true;
       c.changes |= moon::CHANGE_PALETTE;
+    }
+    if (!object["color"].isNull()) {
+      if (!object["color"].is<int>()) {
+        sendError(400, "invalid_command_color");
+        return;
+      }
+      const int value = object["color"].as<int>();
+      if (value < 0 || static_cast<uint32_t>(value) > moon::COLOR_MASK) {
+        sendError(400, "command_value_out_of_range");
+        return;
+      }
+      c.customColor = static_cast<uint32_t>(value);
+      colorSpecified = true;
+    }
+    if (colorSpecified) {
+      if (paletteSpecified && c.palette != moon::PALETTE_CUSTOM_INDEX) {
+        sendError(400, "command_color_requires_custom_palette");
+        return;
+      }
+      c.palette = moon::PALETTE_CUSTOM_INDEX;
+      c.changes |= moon::CHANGE_PALETTE;
+    } else if (paletteSpecified &&
+               c.palette == moon::PALETTE_CUSTOM_INDEX) {
+      sendError(400, "command_custom_color_required");
+      return;
     }
     if (c.changes == 0) {
       sendError(400, "command_changes_nothing");
@@ -1213,10 +1408,12 @@ void setup() {
   loadConfig();
 
   FastLED.addLeds<WS2812B, cfg::LED_PIN, GRB>(leds, cfg::LED_COUNT);
-  FastLED.setMaxPowerInVoltsAndMilliamps(5, cfg::CURRENT_LIMIT_MA);
+  FastLED.setMaxPowerInVoltsAndMilliamps(5, config.currentLimitMa);
   FastLED.clear(true);
   Serial.printf("WS2812B: %u LEDs on D5 (GPIO14), GRB, closed ring bottom seam\n",
                 static_cast<unsigned>(cfg::LED_COUNT));
+  Serial.printf("Current limit: %u mA (change in app or config.h default)\n",
+                static_cast<unsigned>(config.currentLimitMa));
 
   sensors.begin();
   sensors.setResolution(12);

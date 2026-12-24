@@ -13,9 +13,11 @@
 *.bin
 *.elf
 *.map
+**/test/failures/
 
 # Local machine paths and secrets
 **/local.properties
 **/secrets.h
 **/ota_secrets.h
 .env
+AGENTS.md

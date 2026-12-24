@@ -21,7 +21,12 @@ class MoonController extends ChangeNotifier {
     this.firmwareRestartTimeout = const Duration(seconds: 45),
     this.firmwareRestartPoll = const Duration(seconds: 1),
   }) : _api = api ?? MoonApi(),
-       _discovery = discovery ?? const UdpDiscoveryService(),
+       _discovery =
+           discovery ??
+           CompositeDiscoveryService([
+             const UdpDiscoveryService(),
+             LanScanDiscoveryService(),
+           ]),
        _store = store ?? const SharedPrefsDeviceStore();
 
   final MoonApiClient _api;
@@ -97,8 +102,9 @@ class MoonController extends ChangeNotifier {
     if (_disposed) return;
     if (_phase != ConnectionPhase.online) {
       _phase = ConnectionPhase.offline;
-      _lastError ??=
-          'Луна не найдена. Проверьте, что она подключена к вашей Wi-Fi сети.';
+      _lastError ??= _discovered.length > 1
+          ? 'Найдено несколько ламп. Выберите нужную по адресу.'
+          : 'Луна не найдена. Проверьте, что она подключена к вашей Wi-Fi сети 2,4 ГГц.';
       _safeNotify();
     }
   }
@@ -194,6 +200,9 @@ class MoonController extends ChangeNotifier {
     if (_disposed) return;
     _discovered = found;
     _discovering = false;
+    if (autoConnect && found.length > 1 && _phase != ConnectionPhase.online) {
+      _lastError = 'Найдено несколько ламп. Выберите нужную по адресу.';
+    }
     _safeNotify();
 
     if (autoConnect && found.length == 1 && _phase != ConnectionPhase.online) {
@@ -290,6 +299,17 @@ class MoonController extends ChangeNotifier {
       _safeNotify();
       return Future<bool>.value(false);
     }
+    if (patch.color != null && (patch.color! < 0 || patch.color! > 0xFFFFFF)) {
+      _actionError = 'Цвет должен быть в диапазоне #000000…#FFFFFF.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    if (patch.currentLimitMa != null &&
+        (patch.currentLimitMa! < 100 || patch.currentLimitMa! > 5000)) {
+      _actionError = 'Лимит тока должен быть от 100 до 5000 мА.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
     final endpoint = _endpoint;
     if (endpoint == null || _phase != ConnectionPhase.online) {
       _actionError = 'Нет связи с Луной. Проверьте Wi-Fi сеть.';
@@ -352,6 +372,17 @@ class MoonController extends ChangeNotifier {
   Future<bool> setMode(String mode) => updateState(LightPatch(mode: mode));
   Future<bool> setPalette(String palette) =>
       updateState(LightPatch(palette: palette));
+  Future<bool> setCustomColor(int rgb) {
+    if (rgb < 0 || rgb > 0xFFFFFF) {
+      _actionError = 'Цвет должен быть в диапазоне #000000…#FFFFFF.';
+      _safeNotify();
+      return Future<bool>.value(false);
+    }
+    return updateState(LightPatch(palette: kCustomPaletteId, color: rgb));
+  }
+
+  Future<bool> setCurrentLimit(int milliamps) =>
+      updateState(LightPatch(currentLimitMa: milliamps));
 
   Future<bool> togglePower() {
     final current = _status;
@@ -664,6 +695,7 @@ class MoonController extends ChangeNotifier {
     _disposed = true;
     _pollTimer?.cancel();
     _api.close();
+    _discovery.close();
     super.dispose();
   }
 }

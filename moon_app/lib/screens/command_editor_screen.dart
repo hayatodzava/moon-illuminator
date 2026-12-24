@@ -4,6 +4,7 @@ import '../app_theme.dart';
 import '../controller.dart';
 import '../models.dart';
 import '../moon_catalog.dart';
+import '../widgets/color_picker_dialog.dart';
 
 /// Создание и редактирование одной команды расписания.
 /// По умолчанию каждый параметр выключен и подписан «Не изменять».
@@ -25,8 +26,6 @@ class CommandEditorScreen extends StatefulWidget {
 
 class _CommandEditorScreenState extends State<CommandEditorScreen> {
   late int _minute;
-  late int _daysMask;
-  late bool _enabled;
   bool? _power;
   String? _mode;
   int? _brightness;
@@ -34,6 +33,7 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
   int? _speed;
   late String _modeDraft;
   late String _paletteDraft;
+  late int _colorDraft;
   late double _brightnessDraft;
   late double _speedDraft;
   bool _saving = false;
@@ -49,8 +49,6 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
     final status = _controller.status;
     _minute =
         command?.minuteOfDay ?? widget.initialMinute.clamp(0, 1439).toInt();
-    _daysMask = command?.daysMask ?? kAllDaysMask;
-    _enabled = command?.enabled ?? true;
     _power = command?.power;
     _mode = command?.mode;
     _brightness = command?.brightness;
@@ -58,6 +56,7 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
     _speed = command?.speed;
     _modeDraft = _mode ?? status?.mode ?? 'breathe';
     _paletteDraft = _palette ?? status?.palette ?? 'amber';
+    _colorDraft = command?.color ?? status?.customColor ?? kDefaultCustomColor;
     _brightnessDraft = (_brightness ?? status?.brightness ?? 55)
         .clamp(1, 100)
         .toDouble();
@@ -68,14 +67,29 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
     return ScheduleCommand(
       id: widget.command?.id ?? _controller.nextCommandId(),
       minuteOfDay: _minute,
-      daysMask: _daysMask,
-      enabled: _enabled,
       power: _power,
       mode: _mode,
       brightness: _brightness,
       palette: _palette,
+      color: _palette == kCustomPaletteId ? _colorDraft : null,
       speed: _speed,
     );
+  }
+
+  Future<void> _pickColor() async {
+    if (_saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final chosen = await showMoonColorPicker(
+      context,
+      initialColor: _colorDraft,
+    );
+    if (!mounted || chosen == null) return;
+    setState(() {
+      _colorDraft = chosen;
+      _paletteDraft = kCustomPaletteId;
+      _palette = kCustomPaletteId;
+      _formError = null;
+    });
   }
 
   void _setError(String? message) {
@@ -142,7 +156,7 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
         return AlertDialog(
           title: const Text('Удалить команду?'),
           content: Text(
-            '${command.timeLabel} · ${command.daysLabel}\n${command.summaryLabel}.\n\nЭто действие сразу изменит расписание светильника.',
+            '${command.timeLabel} · ежедневно\n${command.summaryLabel}.\n\nЭто действие сразу изменит расписание светильника.',
           ),
           actions: [
             TextButton(
@@ -218,17 +232,6 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
               _TimeCard(minute: _minute, enabled: !_saving, onTap: _pickTime),
               const SizedBox(height: 12),
               _PreviewCard(summary: preview),
-              const SizedBox(height: 12),
-              _DaysCard(
-                daysMask: _daysMask,
-                enabled: !_saving,
-                onChanged: (mask) {
-                  setState(() {
-                    _daysMask = mask;
-                    _formError = null;
-                  });
-                },
-              ),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
@@ -387,7 +390,10 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                                 Icon(
                                   effect.icon,
                                   size: 18,
-                                  color: paletteFor(_paletteDraft).lightColor,
+                                  color: paletteForStatus(
+                                    _paletteDraft,
+                                    _colorDraft,
+                                  ).lightColor,
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -420,7 +426,9 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                 icon: Icons.palette_rounded,
                 summary: _palette == null
                     ? 'Не изменять'
-                    : paletteFor(_paletteDraft).title,
+                    : (_paletteDraft == kCustomPaletteId
+                          ? 'Свой цвет ${colorToHex(_colorDraft)}'
+                          : paletteFor(_paletteDraft).title),
                 enabled: _palette != null,
                 switchKey: const Key('toggle-palette'),
                 onToggle: _saving
@@ -431,57 +439,84 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                           _formError = null;
                         });
                       },
-                child: _DropdownShell(
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      key: const Key('editor-palette-dropdown'),
-                      value: _paletteDraft,
-                      isExpanded: true,
-                      dropdownColor: AppColors.surfaceHigher,
-                      borderRadius: BorderRadius.circular(16),
-                      icon: const Icon(Icons.expand_more_rounded),
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      items: [
-                        for (final palette in kPalettes)
-                          DropdownMenuItem<String>(
-                            value: palette.id,
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 42,
-                                  height: 16,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(6),
-                                    gradient: paletteGradient(palette),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    palette.title,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _DropdownShell(
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          key: const Key('editor-palette-dropdown'),
+                          value: _paletteDraft,
+                          isExpanded: true,
+                          dropdownColor: AppColors.surfaceHigher,
+                          borderRadius: BorderRadius.circular(16),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
                           ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value == null) return;
-                              setState(() {
-                                _paletteDraft = value;
-                                _palette = value;
-                                _formError = null;
-                              });
-                            },
+                          items: [
+                            for (final palette in [
+                              ...kPalettes,
+                              customPaletteForRgb(_colorDraft),
+                            ])
+                              DropdownMenuItem<String>(
+                                value: palette.id,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 42,
+                                      height: 16,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(6),
+                                        gradient: paletteGradient(palette),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        palette.title,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          onChanged: _saving
+                              ? null
+                              : (value) {
+                                  if (value == null) return;
+                                  setState(() {
+                                    _paletteDraft = value;
+                                    _palette = value;
+                                    _formError = null;
+                                  });
+                                },
+                        ),
+                      ),
                     ),
-                  ),
+                    if (_paletteDraft == kCustomPaletteId) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: const Key('editor-pick-color'),
+                        onPressed: _saving ? null : _pickColor,
+                        icon: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: paletteGradient(
+                              customPaletteForRgb(_colorDraft),
+                            ),
+                            border: Border.all(color: Colors.white38),
+                          ),
+                        ),
+                        label: Text('Выбрать цвет ${colorToHex(_colorDraft)}'),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               const SizedBox(height: 10),
@@ -516,24 +551,7 @@ class _CommandEditorScreenState extends State<CommandEditorScreen> {
                         },
                 ),
               ),
-              const SizedBox(height: 16),
-              _OptionalSection(
-                title: 'Команда активна',
-                icon: Icons.event_available_rounded,
-                summary: _enabled
-                    ? 'Сработает в выбранное время'
-                    : 'Сохранится в списке, но не сработает',
-                enabled: _enabled,
-                switchKey: const Key('toggle-enabled'),
-                onToggle: _saving
-                    ? null
-                    : (value) {
-                        setState(() {
-                          _enabled = value;
-                          _formError = null;
-                        });
-                      },
-              ),
+              const SizedBox(height: 12),
               if (_editing) ...[
                 const SizedBox(height: 22),
                 Center(
@@ -766,166 +784,6 @@ class _PreviewCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _DaysCard extends StatelessWidget {
-  const _DaysCard({
-    required this.daysMask,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final int daysMask;
-  final bool enabled;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(15, 14, 15, 10),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceHigh.withValues(alpha: 0.80),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.outline.withValues(alpha: 0.85)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.date_range_rounded,
-                size: 19,
-                color: AppColors.textSecondary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Дни недели',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const Spacer(),
-              Text(
-                daysMaskLabel(daysMask),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.moon,
-                  fontSize: 11.6,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 13),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (var day = 0; day < 7; day++)
-                _DayButton(
-                  day: day,
-                  selected: ((daysMask >> day) & 1) != 0,
-                  enabled: enabled,
-                  onTap: () => onChanged(daysMask ^ (1 << day)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _PresetText(
-                label: 'Будни',
-                onTap: enabled ? () => onChanged(0x1F) : null,
-              ),
-              _PresetText(
-                label: 'Выходные',
-                onTap: enabled ? () => onChanged(0x60) : null,
-              ),
-              _PresetText(
-                label: 'Каждый день',
-                onTap: enabled ? () => onChanged(kAllDaysMask) : null,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DayButton extends StatelessWidget {
-  const _DayButton({
-    required this.day,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final int day;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: kFullDayNames[day],
-      child: Material(
-        key: Key('day-toggle-$day'),
-        color: selected ? AppColors.moon : AppColors.surface,
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 37,
-            height: 37,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? AppColors.moon : AppColors.outlineBright,
-              ),
-            ),
-            child: Text(
-              kShortDayNames[day],
-              style: TextStyle(
-                color: selected ? AppColors.onMoon : AppColors.textSecondary,
-                fontSize: 11.4,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PresetText extends StatelessWidget {
-  const _PresetText({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        foregroundColor: AppColors.textSecondary,
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-        minimumSize: const Size(0, 32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: const TextStyle(
-          fontFamily: 'MoonSans',
-          fontSize: 11.8,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      child: Text(label),
     );
   }
 }

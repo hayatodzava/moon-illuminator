@@ -32,11 +32,15 @@ int main() {
   two.stops[1] = b;
   Rgb c = samplePalette(two, 0.0f);
   CHECK(c.r == a.r && c.g == a.g && c.b == a.b);
-  c = samplePalette(two, 0.5f);
+  // Два цвета замыкаются в цикл: a→b на 0..0.5 и b→a на 0.5..1.
+  c = samplePalette(two, 0.25f);
   CHECK(c.r == 105 && c.g == 115 && c.b == 125);
+  c = samplePalette(two, 0.5f);
+  CHECK(c.r == b.r && c.g == b.g && c.b == b.b);
+  c = samplePalette(two, 1.0f);
+  CHECK(c.r == a.r && c.g == a.g && c.b == a.b);
   c = samplePalette(two, 1.25f);
-  const Rgb quarter = samplePalette(two, 0.25f);
-  CHECK(c.r == quarter.r && c.g == quarter.g && c.b == quarter.b);
+  CHECK(c.r == 105 && c.g == 115 && c.b == 125);
   CHECK(frac(-0.25f) == 0.75f);
   CHECK(circularDistance(0.05f, 0.95f) > 0.099f &&
         circularDistance(0.05f, 0.95f) < 0.101f);
@@ -46,8 +50,8 @@ int main() {
   CHECK(c.r == 255 && c.g == 200 && c.b == 255);
   CHECK(floatToByte(-1.0f) == 0 && floatToByte(2.0f) == 255);
 
-  // Все палитры непустые, их количество совпадает со списком идентификаторов,
-  // а крайние точки градиента достижимы.
+  // Все палитры непустые, градиент циклический: последний опорный цвет
+  // плавно возвращается к первому, на позиции 0 и 1 — один и тот же цвет.
   for (uint8_t p = 0; p < PALETTE_COUNT; ++p) {
     CHECK(PALETTES[p].stopCount >= 3 &&
           PALETTES[p].stopCount <= MAX_PALETTE_STOPS);
@@ -57,11 +61,66 @@ int main() {
     Rgb first = samplePalette(palette, 0.0f);
     CHECK(first.r == palette.stops[0].r && first.g == palette.stops[0].g &&
           first.b == palette.stops[0].b);
-    Rgb last = samplePalette(palette, 0.99999f);
+    const float lastPos =
+        static_cast<float>(palette.stopCount - 1) / palette.stopCount;
+    Rgb last = samplePalette(palette, lastPos);
     const Rgb expected = palette.stops[palette.stopCount - 1];
     CHECK(abs(static_cast<int>(last.r) - expected.r) <= 1);
     CHECK(abs(static_cast<int>(last.g) - expected.g) <= 1);
     CHECK(abs(static_cast<int>(last.b) - expected.b) <= 1);
+    Rgb wrap = samplePalette(palette, 1.0f);
+    CHECK(wrap.r == first.r && wrap.g == first.g && wrap.b == first.b);
+    Rgb nearEnd = samplePalette(palette, 0.9999f);
+    CHECK(abs(static_cast<int>(nearEnd.r) - first.r) <= 2);
+    CHECK(abs(static_cast<int>(nearEnd.g) - first.g) <= 2);
+    CHECK(abs(static_cast<int>(nearEnd.b) - first.b) <= 2);
+  }
+  CHECK(paletteIndex("custom") == PALETTE_CUSTOM_INDEX);
+  CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 1);
+
+  // Пользовательская палитра из произвольного цвета.
+  const Palette custom = makeCustomPalette(0x3366CC);
+  CHECK(custom.stopCount == 4);
+  CHECK(custom.stops[2].r == 0x33 && custom.stops[2].g == 0x66 &&
+        custom.stops[2].b == 0xCC);
+  CHECK(custom.stops[0].r < custom.stops[1].r &&
+        custom.stops[1].r < custom.stops[2].r);
+  CHECK(custom.stops[3].r > custom.stops[2].r);
+  const Palette black = makeCustomPalette(0x000000);
+  CHECK(allBlack(&black.stops[0], 4) == true);
+  Rgb customFrame[30];
+  const uint32_t customTimes[] = {0U, 750U, 5000U, 77777U};
+  for (uint8_t m = 0; m < MODE_COUNT; ++m) {
+    EffectRenderer customRenderer;
+    bool lit = false;
+    for (uint32_t timeMs : customTimes) {
+      customRenderer.render(m, custom, 30, timeMs, 50, customFrame);
+      if (!allBlack(customFrame, 30)) lit = true;
+    }
+    CHECK(lit);
+  }
+
+  // Шов кольца на «Ровном свете» не должен быть заметнее соседних переходов
+  // между светодиодами: ни у встроенных палитр, ни у пользовательской.
+  auto colorDistance = [](const Rgb& x, const Rgb& y) {
+    return abs(static_cast<int>(x.r) - y.r) +
+           abs(static_cast<int>(x.g) - y.g) +
+           abs(static_cast<int>(x.b) - y.b);
+  };
+  Rgb ring[82];
+  EffectRenderer ringRenderer;
+  for (uint8_t p = 0; p <= PALETTE_COUNT; ++p) {
+    const Palette& palette =
+        p == PALETTE_COUNT ? custom : PALETTES[p];
+    ringRenderer.render(MODE_SOLID, palette, 82, 1234, 50, ring);
+    int maxNeighbor = 0;
+    for (int i = 0; i < 81; ++i) {
+      const int d = colorDistance(ring[i], ring[i + 1]);
+      if (d > maxNeighbor) maxNeighbor = d;
+    }
+    const int seam = colorDistance(ring[81], ring[0]);
+    CHECK(seam <= maxNeighbor + 2);
+    CHECK(seam < 40);
   }
 
   for (uint8_t m = 0; m < MODE_COUNT; ++m) {

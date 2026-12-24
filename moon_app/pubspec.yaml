@@ -1,7 +1,7 @@
 name: moon_app
 description: "Управление светильником «Луна» на ESP8266: анимации, палитры, температура и расписание."
 publish_to: 'none'
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: ^3.13.5

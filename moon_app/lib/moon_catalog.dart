@@ -205,6 +205,52 @@ const List<PaletteDef> kPalettes = [
   ]),
 ];
 
+const String kCustomPaletteId = 'custom';
+const int kDefaultCustomColor = 0xFFB86B;
+
+String colorToHex(int rgb) =>
+    '#${(rgb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+Color _scaleColor(Color c, double k) => Color.fromARGB(
+  255,
+  (c.r * 255.0 * k).round().clamp(0, 255),
+  (c.g * 255.0 * k).round().clamp(0, 255),
+  (c.b * 255.0 * k).round().clamp(0, 255),
+);
+
+Color _lightenColor(Color c, double k) => Color.fromARGB(
+  255,
+  (c.r * 255.0 + (255.0 - c.r * 255.0) * k).round().clamp(0, 255),
+  (c.g * 255.0 + (255.0 - c.g * 255.0) * k).round().clamp(0, 255),
+  (c.b * 255.0 + (255.0 - c.b * 255.0) * k).round().clamp(0, 255),
+);
+
+/// Пользовательская палитра из цвета пикера. Формула совпадает с
+/// `makeCustomPalette()` в effects.h (тёмный → средний → цвет → блик).
+PaletteDef customPaletteForRgb(int rgb) {
+  final value = rgb & 0xFFFFFF;
+  final base = Color.fromARGB(
+    255,
+    (value >> 16) & 0xFF,
+    (value >> 8) & 0xFF,
+    value & 0xFF,
+  );
+  if (value == 0) {
+    return const PaletteDef(kCustomPaletteId, 'Свой цвет', [
+      Color(0xFF000000),
+      Color(0xFF000000),
+      Color(0xFF000000),
+      Color(0xFF000000),
+    ]);
+  }
+  return PaletteDef(kCustomPaletteId, 'Свой цвет', [
+    _scaleColor(base, 0.16),
+    _scaleColor(base, 0.52),
+    base,
+    _lightenColor(base, 0.32),
+  ]);
+}
+
 EffectDef effectFor(String? id) {
   for (final effect in kEffects) {
     if (effect.id == id) return effect;
@@ -213,6 +259,7 @@ EffectDef effectFor(String? id) {
 }
 
 PaletteDef paletteFor(String? id) {
+  if (id == kCustomPaletteId) return customPaletteForRgb(kDefaultCustomColor);
   for (final palette in kPalettes) {
     if (palette.id == id) return palette;
   }
@@ -221,7 +268,15 @@ PaletteDef paletteFor(String? id) {
 
 bool isKnownEffect(String id) => kEffects.any((effect) => effect.id == id);
 
-bool isKnownPalette(String id) => kPalettes.any((palette) => palette.id == id);
+bool isKnownPalette(String id) =>
+    id == kCustomPaletteId || kPalettes.any((palette) => palette.id == id);
+
+PaletteDef paletteForStatus(String? paletteId, int customColor) {
+  if (paletteId == kCustomPaletteId) {
+    return customPaletteForRgb(customColor);
+  }
+  return paletteFor(paletteId);
+}
 
 /// Останавливает вертикальный градиент в цветах палитры.
 Gradient paletteGradient(PaletteDef palette, {bool horizontal = true}) {

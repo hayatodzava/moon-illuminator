@@ -77,13 +77,14 @@ void main() {
                 'enabled': true,
                 'brightness': 30,
               },
+              {'id': 4, 'minuteOfDay': 1380, 'power': false, 'mode': 'stars'},
               {
-                'id': 4,
-                'minuteOfDay': 1380,
+                'id': 5,
+                'minuteOfDay': 1201,
+                'palette': 'custom',
+                'color': 0x3366CC,
                 'daysMask': 127,
-                'enabled': false,
-                'power': false,
-                'mode': 'stars',
+                'enabled': true,
               },
             ],
           });
@@ -92,11 +93,13 @@ void main() {
       final commands = await api.getSchedule(
         const DeviceEndpoint('192.168.1.42'),
       );
-      expect(commands, hasLength(2));
+      expect(commands, hasLength(3));
       expect(commands.first.brightness, 30);
       expect(commands.first.power, isNull);
-      expect(commands.last.enabled, isFalse);
-      expect(commands.last.palette, isNull);
+      expect(commands[1].palette, isNull);
+      expect(commands.last.palette, 'custom');
+      expect(commands.last.color, 0x3366CC);
+      expect(commands.last.minuteOfDay, 1201);
       api.close();
     },
   );
@@ -106,19 +109,13 @@ void main() {
     () async {
       late http.Request captured;
       const commands = [
+        ScheduleCommand(id: 1, minuteOfDay: 540, brightness: 25),
+        ScheduleCommand(id: 2, minuteOfDay: 1380, power: false),
         ScheduleCommand(
-          id: 1,
-          minuteOfDay: 540,
-          daysMask: 127,
-          enabled: true,
-          brightness: 25,
-        ),
-        ScheduleCommand(
-          id: 2,
-          minuteOfDay: 1380,
-          daysMask: 127,
-          enabled: true,
-          power: false,
+          id: 3,
+          minuteOfDay: 61,
+          palette: 'custom',
+          color: 0x3366CC,
         ),
       ];
       final api = MoonApi(
@@ -138,19 +135,17 @@ void main() {
       expect(captured.url.path, '/api/schedule');
       final body = jsonDecode(captured.body) as Map<String, dynamic>;
       final list = body['commands'] as List<dynamic>;
-      expect(list, hasLength(2));
+      expect(list, hasLength(3));
       final first = list.first as Map<String, dynamic>;
-      expect(first.keys, [
-        'id',
-        'minuteOfDay',
-        'daysMask',
-        'enabled',
-        'brightness',
-      ]);
+      expect(first.keys, ['id', 'minuteOfDay', 'brightness']);
       expect(first['brightness'], 25);
-      final second = list.last as Map<String, dynamic>;
+      final second = list[1] as Map<String, dynamic>;
       expect(second.containsKey('brightness'), isFalse);
       expect(second['power'], isFalse);
+      final third = list[2] as Map<String, dynamic>;
+      expect(third['palette'], 'custom');
+      expect(third['color'], 0x3366CC);
+      expect(third.containsKey('daysMask'), isFalse);
       expect(saved, commands);
       api.close();
     },
@@ -400,4 +395,43 @@ void main() {
     );
     api.close();
   });
+
+  test(
+    'updateState передаёт пользовательский цвет и лимит потребления',
+    () async {
+      late http.Request captured;
+      final api = MoonApi(
+        client: MockClient((request) async {
+          captured = request;
+          return _jsonResponse(
+            statusJson()
+              ..['palette'] = 'custom'
+              ..['color'] = 0x3366CC
+              ..['currentLimitMa'] = 2500
+              ..['powerLimited'] = true,
+          );
+        }),
+      );
+      final status = await api.updateState(
+        const DeviceEndpoint('192.168.1.42'),
+        const LightPatch(
+          palette: 'custom',
+          color: 0x3366CC,
+          currentLimitMa: 2500,
+        ),
+      );
+      expect(captured.method, 'PUT');
+      expect(captured.url.path, '/api/state');
+      expect(jsonDecode(captured.body), {
+        'palette': 'custom',
+        'color': 0x3366CC,
+        'currentLimitMa': 2500,
+      });
+      expect(status.palette, 'custom');
+      expect(status.customColor, 0x3366CC);
+      expect(status.currentLimitMa, 2500);
+      expect(status.powerLimited, isTrue);
+      api.close();
+    },
+  );
 }

@@ -8,13 +8,10 @@
 
 using namespace moon;
 
-static Command makeCommand(uint16_t id, uint16_t minute, uint8_t days,
-                           uint8_t changes) {
+static Command makeCommand(uint16_t id, uint16_t minute, uint8_t changes) {
   Command c{};
   c.id = id;
   c.minuteOfDay = minute;
-  c.daysMask = days;
-  c.enabled = 1;
   c.changes = changes;
   // Безопасные допустимые значения для всех потенциально изменяемых полей.
   c.power = 1;
@@ -22,103 +19,117 @@ static Command makeCommand(uint16_t id, uint16_t minute, uint8_t days,
   c.brightness = 50;
   c.palette = 2;
   c.speed = 60;
+  c.customColor = 0x123456;
   return c;
 }
 
 int main() {
   CHECK(MODE_ENUM_END == MODE_COUNT);
   CHECK(MODE_COUNT == 16);
-  CHECK(PALETTE_COUNT == PALETTE_ID_COUNT);
   CHECK(PALETTE_COUNT == 14);
+  CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 1);
+  CHECK(PALETTE_CUSTOM_INDEX == PALETTE_COUNT);
   CHECK(modeIndex("solid") == 0);
   CHECK(modeIndex("confetti") == 15);
   CHECK(modeIndex("no-such-mode") == -1);
   CHECK(paletteIndex("amber") == 0);
   CHECK(paletteIndex("prism") == 13);
+  CHECK(paletteIndex("custom") == PALETTE_CUSTOM_INDEX);
   CHECK(paletteIndex("no-such-palette") == -1);
+  CHECK(sizeof(LightState) == 12);
+  CHECK(sizeof(Command) == 16);
 
   const LightState defaults = defaultState();
   CHECK(isValidState(defaults));
   CHECK(defaults.power == 0);
+  CHECK(defaults.customColor == DEFAULT_CUSTOM_COLOR);
 
-  Command c = makeCommand(1, 9 * 60, ALL_DAYS_MASK, CHANGE_BRIGHTNESS);
+  Command c = makeCommand(1, 9 * 60, CHANGE_BRIGHTNESS);
   CHECK(isValidCommand(c));
-  CHECK(modeIndex(MODE_IDS[c.mode]) == c.mode);
-  CHECK(paletteIndex(PALETTE_IDS[c.palette]) == c.palette);
   c.changes |= CHANGE_MODE | CHANGE_PALETTE | CHANGE_POWER | CHANGE_SPEED;
   CHECK(isValidCommand(c));
   c.id = 0;
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 1440, ALL_DAYS_MASK, CHANGE_POWER);
+  c = makeCommand(1, 1440, CHANGE_POWER);
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, 0, CHANGE_POWER);
+  c = makeCommand(1, 1321, CHANGE_POWER);  // 22:01 — любая минута допустима
+  CHECK(isValidCommand(c));
+  c = makeCommand(1, 0, 0);
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, 128, CHANGE_POWER);
+  c = makeCommand(1, 0, 0x80);
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, 0);
-  CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, 0x80);
-  CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, CHANGE_MODE);
+  c = makeCommand(1, 0, CHANGE_MODE);
   c.mode = MODE_COUNT;
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, CHANGE_PALETTE);
-  c.palette = PALETTE_COUNT;
+  c = makeCommand(1, 0, CHANGE_PALETTE);
+  c.palette = PALETTE_ID_COUNT;
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, CHANGE_BRIGHTNESS);
+  c.palette = PALETTE_CUSTOM_INDEX;
+  c.customColor = 0xABCDEF;
+  CHECK(isValidCommand(c));
+  c.customColor = 0x1000000UL;
+  CHECK(!isValidCommand(c));
+  c = makeCommand(1, 0, CHANGE_BRIGHTNESS);
   c.brightness = 0;
   CHECK(!isValidCommand(c));
   c.brightness = 101;
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, CHANGE_SPEED);
+  c = makeCommand(1, 0, CHANGE_SPEED);
   c.speed = 0;
   CHECK(!isValidCommand(c));
   c.speed = 101;
   CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, CHANGE_POWER);
+  c = makeCommand(1, 0, CHANGE_POWER);
   c.power = 2;
-  CHECK(!isValidCommand(c));
-  c = makeCommand(1, 0, ALL_DAYS_MASK, CHANGE_POWER);
-  c.enabled = 2;
   CHECK(!isValidCommand(c));
 
   // Частичное изменение: только яркость, остальные поля не трогаем.
   LightState state = defaults;
-  Command brightnessOnly =
-      makeCommand(10, 540, ALL_DAYS_MASK, CHANGE_BRIGHTNESS);
+  Command brightnessOnly = makeCommand(10, 540, CHANGE_BRIGHTNESS);
   brightnessOnly.brightness = 17;
   const LightState before = state;
-  CHECK(applyCommandsAtMinute(&brightnessOnly, 1, 0, 539, state) == 0);
+  CHECK(applyCommandsAtMinute(&brightnessOnly, 1, 539, state) == 0);
   CHECK(statesEqual(state, before));
-  CHECK(applyCommandsAtMinute(&brightnessOnly, 1, 0, 540, state) == 1);
+  CHECK(applyCommandsAtMinute(&brightnessOnly, 1, 540, state) == 1);
   CHECK(state.brightness == 17);
   CHECK(state.power == before.power);
   CHECK(state.mode == before.mode);
   CHECK(state.palette == before.palette);
   CHECK(state.speed == before.speed);
+  CHECK(state.customColor == before.customColor);
 
-  // Выключенная команда и неподходящий день недели игнорируются.
-  Command disabled = brightnessOnly;
-  disabled.enabled = 0;
-  disabled.brightness = 99;
+  // Ежедневно: одна и та же команда срабатывает в любой день, включая выходные.
   state = defaults;
-  CHECK(applyCommandsAtMinute(&disabled, 1, 0, 540, state) == 0);
-  CHECK(state.brightness == defaults.brightness);
-  Command tuesdayOnly = makeCommand(11, 540, 1 << 1, CHANGE_BRIGHTNESS);
-  tuesdayOnly.brightness = 33;
+  CHECK(applyCommandsAtMinute(&brightnessOnly, 1, 540, state) == 1);
   state = defaults;
-  CHECK(applyCommandsAtMinute(&tuesdayOnly, 1, 0, 540, state) == 0);
-  CHECK(applyCommandsAtMinute(&tuesdayOnly, 1, 1, 540, state) == 1);
+  CHECK(applyCommandsAtMinute(&brightnessOnly, 1, 540, state) == 1);
+  CHECK(state.brightness == 17);
+
+  // Команда на 20:01 — ровно в 20:01; в 20:00 и 20:02 не срабатывает.
+  Command at2001 = makeCommand(11, 20 * 60 + 1, CHANGE_BRIGHTNESS);
+  at2001.brightness = 33;
+  state = defaults;
+  CHECK(applyCommandsAtMinute(&at2001, 1, 20 * 60, state) == 0);
+  CHECK(applyCommandsAtMinute(&at2001, 1, 20 * 60 + 1, state) == 1);
   CHECK(state.brightness == 33);
+  state = defaults;
+  CHECK(applyCommandsAtMinute(&at2001, 1, 20 * 60 + 2, state) == 0);
+  state = defaults;
+  CHECK(applyCommandsAtMinute(&at2001, 1, 23 * 60 + 59, state) == 0);
+  // Команда на 23:59 тоже допустима.
+  Command at2359 = makeCommand(12, 23 * 60 + 59, CHANGE_POWER);
+  at2359.power = 1;
+  state = defaults;
+  CHECK(applyCommandsAtMinute(&at2359, 1, 1439, state) == 1);
+  CHECK(state.power == 1);
 
   // Несколько команд в одну минуту: порядок массива, последняя побеждает
   // только в затронутых ею полях.
   Command atNineA =
-      makeCommand(20, 540, ALL_DAYS_MASK, CHANGE_POWER | CHANGE_BRIGHTNESS);
+      makeCommand(20, 540, CHANGE_POWER | CHANGE_BRIGHTNESS);
   atNineA.power = 1;
   atNineA.brightness = 80;
-  Command atNineB =
-      makeCommand(21, 540, ALL_DAYS_MASK, CHANGE_BRIGHTNESS | CHANGE_MODE);
+  Command atNineB = makeCommand(21, 540, CHANGE_BRIGHTNESS | CHANGE_MODE);
   atNineB.brightness = 25;
   atNineB.mode = MODE_CANDLE;
   Command commandsForMinute[2] = {atNineA, atNineB};
@@ -126,7 +137,7 @@ int main() {
   state.power = 0;
   state.palette = 9;
   state.speed = 12;
-  CHECK(applyCommandsAtMinute(commandsForMinute, 2, 0, 540, state) == 2);
+  CHECK(applyCommandsAtMinute(commandsForMinute, 2, 540, state) == 2);
   CHECK(state.power == 1);
   CHECK(state.brightness == 25);
   CHECK(state.mode == MODE_CANDLE);
@@ -134,53 +145,84 @@ int main() {
   CHECK(state.speed == 12);
 
   // Команда может выключить свет, не меняя яркость/режим.
-  Command off = makeCommand(40, 1380, ALL_DAYS_MASK, CHANGE_POWER);
+  Command off = makeCommand(40, 1380, CHANGE_POWER);
   off.power = 0;
   state = defaults;
   state.power = 1;
-  CHECK(applyCommandsAtMinute(&off, 1, 0, 1380, state) == 1);
+  CHECK(applyCommandsAtMinute(&off, 1, 1380, state) == 1);
   CHECK(state.power == 0);
   CHECK(state.brightness == defaults.brightness);
   CHECK(state.mode == defaults.mode);
 
   // Все пять необязательных параметров вместе.
-  Command everything = makeCommand(50, 0, 1 << 6, CHANGE_ALL);
+  Command everything = makeCommand(50, 0, CHANGE_ALL);
   everything.power = 1;
   everything.mode = MODE_CONFETTI;
   everything.brightness = 100;
   everything.palette = 13;
   everything.speed = 1;
   state = defaults;
-  CHECK(applyCommandsAtMinute(&everything, 1, 6, 0, state) == 1);
+  CHECK(applyCommandsAtMinute(&everything, 1, 0, state) == 1);
   CHECK(state.power == 1);
   CHECK(state.mode == MODE_CONFETTI);
   CHECK(state.brightness == 100);
   CHECK(state.palette == 13);
   CHECK(state.speed == 1);
-  // В воскресенье (6) сработало, в понедельник (0) при маске только Вс — нет.
+
+  // Произвольный цвет в команде.
+  Command customColor = makeCommand(51, 61, CHANGE_PALETTE);
+  customColor.palette = PALETTE_CUSTOM_INDEX;
+  customColor.customColor = 0x12ABEF;
   state = defaults;
-  CHECK(applyCommandsAtMinute(&everything, 1, 0, 0, state) == 0);
-  CHECK(statesEqual(state, defaults));
+  CHECK(applyCommandsAtMinute(&customColor, 1, 61, state) == 1);
+  CHECK(state.palette == PALETTE_CUSTOM_INDEX);
+  CHECK(state.customColor == 0x12ABEF);
+  CHECK(state.mode == defaults.mode);
+  CHECK(state.power == defaults.power);
+
+  // Встроенная палитра не затирает сохранённый пользовательский цвет.
+  Command builtIn = makeCommand(52, 62, CHANGE_PALETTE);
+  builtIn.palette = 3;
+  builtIn.customColor = 0xABCDEF;
+  state = defaults;
+  CHECK(applyCommandsAtMinute(&builtIn, 1, 62, state) == 1);
+  CHECK(state.palette == 3);
+  CHECK(state.customColor == defaults.customColor);
+
+  // Смена только цвета: палитра становится custom, остальное не меняется.
+  Command onlyColor = makeCommand(53, 63, CHANGE_PALETTE);
+  onlyColor.palette = PALETTE_CUSTOM_INDEX;
+  onlyColor.customColor = 0x000000;
+  state = defaults;
+  CHECK(applyCommandsAtMinute(&onlyColor, 1, 63, state) == 1);
+  CHECK(state.palette == PALETTE_CUSTOM_INDEX);
+  CHECK(state.customColor == 0);
+  CHECK(state.mode == defaults.mode);
 
   // Пустой список и неверные входы не меняют состояние.
   state = defaults;
-  CHECK(applyCommandsAtMinute(commandsForMinute, 0, 0, 540, state) == 0);
+  CHECK(applyCommandsAtMinute(commandsForMinute, 0, 540, state) == 0);
   CHECK(statesEqual(state, defaults));
-  CHECK(applyCommandsAtMinute(commandsForMinute, 2, 7, 540, state) == 0);
-  CHECK(applyCommandsAtMinute(commandsForMinute, 2, 0, 1440, state) == 0);
+  CHECK(applyCommandsAtMinute(commandsForMinute, 2, 1440, state) == 0);
   CHECK(statesEqual(state, defaults));
+  // Битый элемент пропускается, валидный рядом применяется.
+  Command invalid = makeCommand(60, 540, CHANGE_BRIGHTNESS);
+  invalid.brightness = 255;
+  Command mixed[2] = {invalid, atNineA};
+  state = defaults;
+  CHECK(applyCommandsAtMinute(mixed, 2, 540, state) == 1);
+  CHECK(state.brightness == 80);
 
-  // Битый элемент пропускается, валидные рядом — применяются.
-  Command mixed[2] = {disabled, atNineA};
-  mixed[0].enabled = 0;
+  // Состояние с пользовательским цветом валидно, с лишним битом — нет.
   state = defaults;
-  CHECK(applyCommandsAtMinute(mixed, 2, 0, 540, state) == 1);
-  CHECK(state.brightness == 80);
-  mixed[0].enabled = 1;
-  mixed[0].brightness = 255;
+  state.palette = PALETTE_CUSTOM_INDEX;
+  state.customColor = 0xFF00AA;
+  CHECK(isValidState(state));
+  state.customColor = 0x1000000UL;
+  CHECK(!isValidState(state));
   state = defaults;
-  CHECK(applyCommandsAtMinute(mixed, 2, 0, 540, state) == 1);
-  CHECK(state.brightness == 80);
+  state.palette = PALETTE_ID_COUNT;
+  CHECK(!isValidState(state));
 
   return testSummary("schedule_engine_test");
 }

@@ -8,6 +8,7 @@ import '../device_finder.dart';
 import '../models.dart';
 import '../moon_catalog.dart';
 import '../updater.dart';
+import '../widgets/color_picker_dialog.dart';
 import '../widgets/moon_visual.dart';
 import 'schedule_screen.dart';
 import 'updates_screen.dart';
@@ -29,8 +30,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   double? _pendingBrightness;
   double? _pendingSpeed;
+  double? _pendingCurrentLimit;
   int _brightnessRequest = 0;
   int _speedRequest = 0;
+  int _currentLimitRequest = 0;
 
   MoonController get _controller => widget.controller;
 
@@ -55,6 +58,30 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await _controller.setSpeed(value.round());
     if (!mounted || request != _speedRequest) return;
     setState(() => _pendingSpeed = null);
+    if (!ok) _showActionError();
+  }
+
+  void _onCurrentLimitChanging(double value) {
+    setState(() => _pendingCurrentLimit = value);
+  }
+
+  Future<void> _commitCurrentLimit(double value) async {
+    final request = ++_currentLimitRequest;
+    final ok = await _controller.setCurrentLimit(value.round());
+    if (!mounted || request != _currentLimitRequest) return;
+    setState(() => _pendingCurrentLimit = null);
+    if (!ok) _showActionError();
+  }
+
+  Future<void> _pickCustomColor(DeviceStatus status) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final chosen = await showMoonColorPicker(
+      context,
+      initialColor: status.customColor,
+    );
+    if (!mounted || chosen == null) return;
+    final ok = await _controller.setCustomColor(chosen);
+    if (!mounted) return;
     if (!ok) _showActionError();
   }
 
@@ -96,6 +123,9 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final status = _controller.status;
         final online = _controller.isOnline;
+        final activePalette = status == null
+            ? kPalettes.first
+            : paletteForStatus(status.palette, status.customColor);
         return NightBackground(
           child: Scaffold(
             backgroundColor: Colors.transparent,
@@ -216,7 +246,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const SizedBox(height: 12),
                                 _EffectGrid(
                                   selectedId: status.mode,
-                                  palette: paletteFor(status.palette),
+                                  palette: activePalette,
                                   onSelected: (effect) {
                                     if (!online) return;
                                     unawaited(_controller.setMode(effect.id));
@@ -227,11 +257,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   title: 'Палитра',
                                   subtitle:
                                       'Цвета для «${effectFor(status.mode).title}»',
-                                  trailing: paletteFor(status.palette).title,
+                                  trailing: activePalette.title,
                                 ),
                                 const SizedBox(height: 12),
                                 _PaletteStrip(
                                   selectedId: status.palette,
+                                  customColor: status.customColor,
+                                  onCustomTap: () {
+                                    if (!online) return;
+                                    unawaited(_pickCustomColor(status));
+                                  },
                                   onSelected: (palette) {
                                     if (!online) return;
                                     unawaited(
@@ -246,6 +281,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                   onChanging: _onSpeedChanging,
                                   onCommit: (value) {
                                     unawaited(_commitSpeed(value));
+                                  },
+                                ),
+                                const SizedBox(height: 14),
+                                _CurrentLimitCard(
+                                  status: status,
+                                  limitOverride: _pendingCurrentLimit,
+                                  onChanging: _onCurrentLimitChanging,
+                                  onCommit: (value) {
+                                    unawaited(_commitCurrentLimit(value));
                                   },
                                 ),
                                 const SizedBox(height: 24),
@@ -445,6 +489,8 @@ class _EmptyState extends StatelessWidget {
         controller.phase == ConnectionPhase.connecting ||
         controller.discovering;
     final forgotten = controller.wifiForgottenMessage;
+    final found = controller.discovered;
+    final multiple = found.length > 1;
     return Column(
       children: [
         const MoonVisual(status: null),
@@ -454,7 +500,9 @@ class _EmptyState extends StatelessWidget {
               ? 'Ищем вашу луну…'
               : (forgotten != null
                     ? 'Нужно заново настроить Wi‑Fi'
-                    : 'Луна пока не на связи'),
+                    : (multiple
+                          ? 'Найдено несколько лун'
+                          : 'Луна пока не на связи')),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.headlineSmall,
         ),
@@ -466,6 +514,17 @@ class _EmptyState extends StatelessWidget {
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        if (!searching && found.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          for (final device in found)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _FoundLampTile(
+                device: device,
+                onTap: () => unawaited(controller.connectToDiscovered(device)),
+              ),
+            ),
+        ],
         const SizedBox(height: 22),
         FilledButton.icon(
           key: const Key('discover-button'),
@@ -490,6 +549,80 @@ class _EmptyState extends StatelessWidget {
           label: const Text('Подключиться по адресу'),
         ),
       ],
+    );
+  }
+}
+
+class _FoundLampTile extends StatelessWidget {
+  const _FoundLampTile({required this.device, required this.onTap});
+
+  final DiscoveredDevice device;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surfaceHigh.withValues(alpha: 0.84),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        key: Key('found-lamp-${device.ip}'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.outline),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.moon.withValues(alpha: 0.12),
+                ),
+                child: const Icon(
+                  Icons.nights_stay_rounded,
+                  size: 20,
+                  color: AppColors.moon,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Луна · ${device.ip}',
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      device.version.isEmpty
+                          ? device.hostname
+                          : '${device.hostname} · прошивка ${device.version}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 11.4,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -615,7 +748,7 @@ class _PowerAndBrightnessCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = paletteFor(status.palette);
+    final palette = paletteForStatus(status.palette, status.customColor);
     final brightness = (brightnessOverride ?? status.brightness.toDouble())
         .clamp(1.0, 100.0)
         .toDouble();
@@ -956,10 +1089,17 @@ class _EffectGrid extends StatelessWidget {
 }
 
 class _PaletteStrip extends StatelessWidget {
-  const _PaletteStrip({required this.selectedId, required this.onSelected});
+  const _PaletteStrip({
+    required this.selectedId,
+    required this.customColor,
+    required this.onSelected,
+    required this.onCustomTap,
+  });
 
   final String selectedId;
+  final int customColor;
   final ValueChanged<PaletteDef> onSelected;
+  final VoidCallback onCustomTap;
 
   @override
   Widget build(BuildContext context) {
@@ -968,10 +1108,13 @@ class _PaletteStrip extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         clipBehavior: Clip.none,
-        itemCount: kPalettes.length,
+        itemCount: kPalettes.length + 1,
         separatorBuilder: (_, _) => const SizedBox(width: 9),
         itemBuilder: (context, index) {
-          final palette = kPalettes[index];
+          final isCustom = index == kPalettes.length;
+          final palette = isCustom
+              ? customPaletteForRgb(customColor)
+              : kPalettes[index];
           final selected = palette.id == selectedId;
           return Material(
             color: selected
@@ -980,7 +1123,7 @@ class _PaletteStrip extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             child: InkWell(
               key: Key('palette-${palette.id}'),
-              onTap: () => onSelected(palette),
+              onTap: isCustom ? onCustomTap : () => onSelected(palette),
               borderRadius: BorderRadius.circular(18),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
@@ -1013,6 +1156,15 @@ class _PaletteStrip extends StatelessWidget {
                               color: Colors.white,
                               shadows: [
                                 Shadow(color: Color(0x99000000), blurRadius: 6),
+                              ],
+                            )
+                          : isCustom
+                          ? const Icon(
+                              Icons.colorize_rounded,
+                              size: 17,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(color: Color(0x99000000), blurRadius: 5),
                               ],
                             )
                           : null,
@@ -1127,6 +1279,136 @@ class _SpeedCard extends StatelessWidget {
             divisions: 99,
             onChanged: onChanging,
             onChangeEnd: onCommit,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CurrentLimitCard extends StatelessWidget {
+  const _CurrentLimitCard({
+    required this.status,
+    required this.limitOverride,
+    required this.onChanging,
+    required this.onCommit,
+  });
+
+  final DeviceStatus status;
+  final double? limitOverride;
+  final ValueChanged<double> onChanging;
+  final ValueChanged<double> onCommit;
+
+  @override
+  Widget build(BuildContext context) {
+    final limit = (limitOverride ?? status.currentLimitMa.toDouble())
+        .clamp(100.0, 5000.0)
+        .toDouble();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 8),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceHigh.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.outline.withValues(alpha: 0.8)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.electric_bolt_rounded,
+                  size: 21,
+                  color: AppColors.warning,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Лимит потребления',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      status.powerLimited
+                          ? 'Яркость сейчас снижается ограничителем тока'
+                          : 'Защита блока питания: яркость снизится автоматически',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 11.3,
+                        color: status.powerLimited
+                            ? AppColors.warning
+                            : AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${limit.round()} мА',
+                style: const TextStyle(
+                  color: AppColors.warning,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            key: const Key('current-limit-slider'),
+            value: limit,
+            min: 100,
+            max: 5000,
+            divisions: 49,
+            label: '${limit.round()} мА',
+            onChanged: onChanging,
+            onChangeEnd: onCommit,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '100 мА',
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 10.2,
+                    ),
+                  ),
+                ),
+                const Expanded(
+                  child: Text(
+                    'для 82 LED нужно до ~4,9 А на белом',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 10,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+                const Expanded(
+                  child: Text(
+                    '5000 мА',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 10.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

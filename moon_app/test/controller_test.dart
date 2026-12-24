@@ -11,20 +11,18 @@ ScheduleCommand _cmd(
   int? brightness,
   String? mode,
   String? palette,
+  int? color,
   int? speed,
   bool? power,
-  bool enabled = true,
-  int daysMask = kAllDaysMask,
 }) {
   return ScheduleCommand(
     id: id,
     minuteOfDay: minute,
-    daysMask: daysMask,
-    enabled: enabled,
     power: power,
     brightness: brightness,
     mode: mode,
     palette: palette,
+    color: color,
     speed: speed,
   );
 }
@@ -317,20 +315,22 @@ void main() {
     },
   );
 
-  test('upsertCommand редактирует существующую команду, включая время и отключение', () async {
-    final api = FakeMoonApi(
-      commands: [_cmd(1, 540, brightness: 30), _cmd(2, 720, power: true)],
-    );
-    final controller = await startedController(api: api);
-    addTearDown(controller.dispose);
-    final edited = _cmd(2, 480, power: false, enabled: false);
-    expect(await controller.upsertCommand(edited), isTrue);
-    expect(controller.commands.map((c) => c.id), [2, 1]);
-    expect(controller.commands.first.enabled, isFalse);
-    expect(controller.commands.first.power, isFalse);
-    expect(api.savedSchedules.single, hasLength(2));
-    expect(api.savedSchedules.single[0], edited);
-  });
+  test(
+    'upsertCommand редактирует существующую команду, включая время',
+    () async {
+      final api = FakeMoonApi(
+        commands: [_cmd(1, 540, brightness: 30), _cmd(2, 720, power: true)],
+      );
+      final controller = await startedController(api: api);
+      addTearDown(controller.dispose);
+      final edited = _cmd(2, 480, power: false);
+      expect(await controller.upsertCommand(edited), isTrue);
+      expect(controller.commands.map((c) => c.id), [2, 1]);
+      expect(controller.commands.first.power, isFalse);
+      expect(api.savedSchedules.single, hasLength(2));
+      expect(api.savedSchedules.single[0], edited);
+    },
+  );
 
   test('deleteCommand удаляет команду и отправляет новый список', () async {
     final api = FakeMoonApi(
