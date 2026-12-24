@@ -1,0 +1,404 @@
+#pragma once
+
+// Библиотека визуальных эффектов без зависимостей от Arduino/FastLED.
+// Один и тот же код выполняется на ESP8266 и в автономных тестах на ПК.
+
+#include <math.h>
+#include <stdint.h>
+
+namespace moon {
+
+struct Rgb {
+  uint8_t r;
+  uint8_t g;
+  uint8_t b;
+};
+
+// ВАЖНО: порядок обязан совпадать с modeIds[] в catalog.h и с приложением.
+enum ModeId : uint8_t {
+  MODE_SOLID = 0,
+  MODE_BREATHE,
+  MODE_WAVE,
+  MODE_COMET,
+  MODE_STARS,
+  MODE_RAINBOW,
+  MODE_FLAME,
+  MODE_AURORA,
+  MODE_PULSE,
+  MODE_ECLIPSE,
+  MODE_ORBIT,
+  MODE_METEOR,
+  MODE_TIDE,
+  MODE_CANDLE,
+  MODE_PLASMA,
+  MODE_CONFETTI,
+  MODE_ENUM_END
+};
+
+static const uint8_t MAX_PALETTE_STOPS = 7;
+
+struct Palette {
+  uint8_t stopCount;
+  Rgb stops[MAX_PALETTE_STOPS];
+};
+
+// Палитры подобраны под рассеянный свет из-за матового PLA и белую луну.
+// Цвета совпадают с lib/moon_catalog.dart (граничные точки градиентов).
+static const Palette PALETTES[] = {
+    // amber — Янтарь
+    {3, {{255, 163, 61}, {255, 207, 122}, {255, 243, 209}}},
+    // moonlight — Лунный свет
+    {3, {{143, 167, 255}, {199, 214, 255}, {244, 240, 230}}},
+    // ocean — Океан
+    {3, {{11, 79, 156}, {22, 166, 201}, {140, 243, 227}}},
+    // sunset — Закат
+    {4, {{91, 42, 134}, {229, 72, 109}, {255, 140, 66}, {255, 210, 122}}},
+    // aurora — Аврора
+    {4, {{11, 110, 79}, {29, 211, 176}, {91, 140, 255}, {186, 108, 255}}},
+    // ember — Угли
+    {4, {{94, 16, 8}, {194, 42, 12}, {255, 122, 24}, {255, 224, 138}}},
+    // sakura — Сакура
+    {4, {{138, 43, 112}, {231, 84, 143}, {255, 179, 209}, {255, 240, 245}}},
+    // emerald — Изумруд
+    {3, {{6, 78, 59}, {16, 185, 129}, {154, 240, 192}}},
+    // nebula — Туманность
+    {4, {{36, 18, 79}, {122, 44, 245}, {28, 200, 255}, {255, 79, 203}}},
+    // ice — Ледник
+    {3, {{29, 78, 216}, {56, 189, 248}, {224, 242, 254}}},
+    // candy — Карамель
+    {4, {{255, 46, 122}, {255, 122, 69}, {255, 228, 94}, {255, 246, 194}}},
+    // forest — Лес
+    {3, {{18, 59, 42}, {46, 139, 87}, {198, 240, 106}}},
+    // lavender — Лаванда
+    {4, {{76, 29, 149}, {139, 92, 246}, {216, 180, 254}, {245, 232, 255}}},
+    // prism — Призма
+    {7,
+     {{255, 45, 45},
+      {255, 159, 28},
+      {255, 233, 74},
+      {53, 224, 107},
+      {50, 199, 255},
+      {75, 107, 255},
+      {178, 75, 255}}},
+};
+
+static const uint8_t PALETTE_COUNT =
+    static_cast<uint8_t>(sizeof(PALETTES) / sizeof(PALETTES[0]));
+
+inline float clamp01(float value) {
+  if (value < 0.0f) return 0.0f;
+  if (value > 1.0f) return 1.0f;
+  return value;
+}
+
+inline float frac(float value) { return value - floorf(value); }
+
+inline uint32_t mix32(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352dUL;
+  x ^= x >> 15;
+  x *= 0x846ca68bUL;
+  x ^= x >> 16;
+  return x;
+}
+
+inline float hash01(uint32_t x) {
+  return static_cast<float>(mix32(x) & 0xFFFFU) / 65535.0f;
+}
+
+inline float unitSin(float turns) {
+  return 0.5f + 0.5f * sinf(6.28318530718f * turns);
+}
+
+inline float circularDistance(float a, float b) {
+  const float d = fabsf(a - b);
+  return d < 1.0f - d ? d : 1.0f - d;
+}
+
+inline uint8_t floatToByte(float value) {
+  value = clamp01(value);
+  return static_cast<uint8_t>(value * 255.0f + 0.5f);
+}
+
+inline Rgb rgbScale(const Rgb& c, float k) {
+  return {floatToByte(c.r * k / 255.0f), floatToByte(c.g * k / 255.0f),
+          floatToByte(c.b * k / 255.0f)};
+}
+
+inline Rgb rgbAddScaled(const Rgb& base, const Rgb& add, float k) {
+  return {floatToByte((base.r + add.r * k) / 255.0f),
+          floatToByte((base.g + add.g * k) / 255.0f),
+          floatToByte((base.b + add.b * k) / 255.0f)};
+}
+
+// pos зацикливается: 0.0 и 1.0 — начало градиента.
+inline Rgb samplePalette(const Palette& palette, float pos) {
+  if (palette.stopCount <= 1) return palette.stops[0];
+  const float wrapped = frac(pos);
+  const float scaled = wrapped * (palette.stopCount - 1);
+  int index = static_cast<int>(scaled);
+  if (index >= palette.stopCount - 1) index = palette.stopCount - 2;
+  const float t = scaled - index;
+  const Rgb a = palette.stops[index];
+  const Rgb b = palette.stops[index + 1];
+  return {static_cast<uint8_t>(a.r + (b.r - a.r) * t + 0.5f),
+          static_cast<uint8_t>(a.g + (b.g - a.g) * t + 0.5f),
+          static_cast<uint8_t>(a.b + (b.b - a.b) * t + 0.5f)};
+}
+
+// Рисует один кадр кольцевой ленты. out должен вмещать count элементов.
+// timeMs — произвольное монотонное время; speed 1..100 (50 — обычная скорость).
+class EffectRenderer {
+ public:
+  void render(uint8_t mode, const Palette& palette, uint16_t count,
+              uint32_t timeMs, uint8_t speed, Rgb* out) const {
+    if (count == 0 || out == nullptr) return;
+    // 50 -> 1.0x, 100 -> 1.75x, 1 -> 0.265x. Время ускоряется, не замедляется
+    // настолько, чтобы анимация казалась сломанной.
+    const float t =
+        static_cast<float>(timeMs) * 0.001f * (0.25f + 0.015f * speed);
+    for (uint16_t i = 0; i < count; ++i) {
+      const float p = (static_cast<float>(i) + 0.5f) / count;
+      switch (mode) {
+        case MODE_SOLID:
+          out[i] = samplePalette(palette, p);
+          break;
+        case MODE_BREATHE:
+          out[i] = renderBreathe(palette, p, t);
+          break;
+        case MODE_WAVE:
+          out[i] = renderWave(palette, p, t);
+          break;
+        case MODE_COMET:
+          out[i] = renderComet(palette, p, t);
+          break;
+        case MODE_STARS:
+          out[i] = renderStar(palette, i, count, t);
+          break;
+        case MODE_RAINBOW:
+          out[i] = renderRainbow(palette, p, t);
+          break;
+        case MODE_FLAME:
+          out[i] = renderFlame(palette, i, p, t);
+          break;
+        case MODE_AURORA:
+          out[i] = renderAurora(palette, p, t);
+          break;
+        case MODE_PULSE:
+          out[i] = renderPulse(palette, p, t);
+          break;
+        case MODE_ECLIPSE:
+          out[i] = renderEclipse(palette, p, t);
+          break;
+        case MODE_ORBIT:
+          out[i] = renderOrbit(palette, p, t);
+          break;
+        case MODE_METEOR:
+          out[i] = renderMeteor(palette, i, p, t);
+          break;
+        case MODE_TIDE:
+          out[i] = renderTide(palette, p, t);
+          break;
+        case MODE_CANDLE:
+          out[i] = renderCandle(palette, i, t);
+          break;
+        case MODE_PLASMA:
+          out[i] = renderPlasma(palette, p, t);
+          break;
+        case MODE_CONFETTI:
+          out[i] = renderConfetti(palette, i, t);
+          break;
+        default:
+          out[i] = {0, 0, 0};
+          break;
+      }
+    }
+  }
+
+ private:
+  static Rgb renderBreathe(const Palette& palette, float p, float t) {
+    const float breath = 0.18f + 0.82f * powf(unitSin(t / 6.0f), 1.4f);
+    const float drift = 0.035f * sinf(6.28318530718f * t / 12.0f);
+    return rgbScale(samplePalette(palette, p + drift), breath);
+  }
+
+  static Rgb renderWave(const Palette& palette, float p, float t) {
+    const float crest = powf(unitSin(p * 2.0f - t * 0.22f), 2.0f);
+    return rgbScale(samplePalette(palette, p - t * 0.07f),
+                    0.25f + 0.75f * crest);
+  }
+
+  static Rgb renderComet(const Palette& palette, float p, float t) {
+    const float head = frac(t * 0.16f);
+    const float behind = frac(head - p);
+    const float tail = 0.32f;
+    if (behind < tail) {
+      const float k = 1.0f - behind / tail;
+      return rgbScale(samplePalette(palette, k), powf(k, 1.7f));
+    }
+    return rgbScale(samplePalette(palette, 0.08f), 0.035f);
+  }
+
+  static Rgb renderStar(const Palette& palette, uint16_t i, uint16_t count,
+                        float t) {
+    (void)count;
+    const uint32_t seed = static_cast<uint32_t>(i) * 0x9E3779B1UL + 0x51F15U;
+    const float h = hash01(seed);
+    const float h2 = hash01(seed ^ 0xA5A5A5A5UL);
+    const float rate = 0.22f + 0.55f * h2;
+    const float twinkle = powf(unitSin(t * rate + h * 7.13f), 5.0f);
+    return rgbScale(samplePalette(palette, h), 0.025f + 0.95f * twinkle);
+  }
+
+  static Rgb renderRainbow(const Palette& palette, float p, float t) {
+    const float shimmer = 0.82f + 0.18f * unitSin(p * 3.0f + t * 0.3f);
+    return rgbScale(samplePalette(palette, p - t * 0.11f), shimmer);
+  }
+
+  static Rgb renderFlame(const Palette& palette, uint16_t i, float p,
+                         float t) {
+    const float h = hash01(static_cast<uint32_t>(i) * 747796405UL + 34U);
+    float n = 0.55f;
+    n += 0.25f * sinf(6.28318530718f * (t * 0.9f + p * 1.3f + h * 0.3f));
+    n += 0.20f * sinf(6.28318530718f * (t * 2.3f + h * 2.1f + p * 3.7f));
+    n += 0.10f * sinf(t * 7.3f + h * 20.0f);
+    n = clamp01(n);
+    return rgbScale(samplePalette(palette, 0.12f + 0.76f * n),
+                    0.25f + 0.75f * n * n);
+  }
+
+  static Rgb renderAurora(const Palette& palette, float p, float t) {
+    const float curtain =
+        unitSin(p + 0.12f * sinf(6.28318530718f * (t * 0.08f + p * 1.3f)) +
+                t * 0.05f);
+    const float ripple =
+        unitSin(p * 3.0f - t * 0.16f + 0.3f * unitSin(t * 0.06f + p));
+    const float pos = 0.12f + 0.35f * curtain + 0.25f * ripple + t * 0.025f;
+    const float intensity =
+        0.22f + 0.78f * powf(clamp01(curtain * 0.65f + ripple * 0.35f), 1.8f);
+    return rgbScale(samplePalette(palette, pos), intensity);
+  }
+
+  static Rgb renderPulse(const Palette& palette, float p, float t) {
+    const float d = p < 1.0f - p ? p : 1.0f - p;
+    const float wave = powf(unitSin(d * 4.0f - t * 0.45f), 3.0f);
+    return rgbScale(samplePalette(palette, 0.25f + 0.55f * d + t * 0.035f),
+                    0.14f + 0.86f * wave);
+  }
+
+  static Rgb renderEclipse(const Palette& palette, float p, float t) {
+    const float center = frac(t * 0.075f);
+    const float d = circularDistance(p, center);
+    const float edge = 0.19f;
+    float dark = (d - edge * 0.55f) / (edge * 0.45f);
+    dark = clamp01(dark);
+    dark = dark * dark * (3.0f - 2.0f * dark);
+    const float rimDelta = (d - edge * 0.86f) / 0.035f;
+    const float rim = expf(-rimDelta * rimDelta);
+    const Rgb base = samplePalette(palette, p * 0.8f + 0.07f + t * 0.02f);
+    const Rgb halo = samplePalette(palette, 0.99f);
+    return rgbAddScaled(rgbScale(base, 0.08f + 0.72f * dark), halo, rim);
+  }
+
+  static Rgb renderOrbit(const Palette& palette, float p, float t) {
+    const float c1 = frac(t * 0.17f);
+    const float c2 = frac(1.0f - t * 0.125f + 0.31f);
+    const float c3 = frac(t * 0.23f + 0.58f);
+    const float d1 = circularDistance(p, c1);
+    const float d2 = circularDistance(p, c2);
+    const float d3 = circularDistance(p, c3);
+    const float g1 = expf(-powf(d1 / 0.030f, 2.0f));
+    const float g2 = expf(-powf(d2 / 0.034f, 2.0f));
+    const float g3 = expf(-powf(d3 / 0.026f, 2.0f));
+    const float h1 = expf(-powf(d1 / 0.095f, 2.0f));
+    const float h2 = expf(-powf(d2 / 0.100f, 2.0f));
+    const float h3 = expf(-powf(d3 / 0.080f, 2.0f));
+    Rgb out = rgbScale(samplePalette(palette, 0.08f), 0.045f);
+    out = rgbAddScaled(out, samplePalette(palette, 0.99f), g1);
+    out = rgbAddScaled(out, samplePalette(palette, 0.96f), g2 * 0.9f);
+    out = rgbAddScaled(out, samplePalette(palette, 0.9f), g3 * 0.82f);
+    out = rgbAddScaled(out, samplePalette(palette, 0.55f),
+                       0.22f * (h1 + h2 + h3));
+    return out;
+  }
+
+  static Rgb renderMeteor(const Palette& palette, uint16_t i, float p,
+                          float t) {
+    const float star = hash01(static_cast<uint32_t>(i) * 2654435761UL + 77U);
+    Rgb out =
+        rgbScale(samplePalette(palette, 0.15f + 0.7f * star),
+                 0.018f + 0.055f * unitSin(t * 0.4f + star * 5.0f));
+    for (int k = 0; k < 2; ++k) {
+      const float offset = k == 0 ? 0.0f : 0.47f;
+      const float phase = t * (k == 0 ? 0.19f : 0.15f) + offset;
+      const float cycle = floorf(phase);
+      const float local = phase - cycle;
+      const float active = 0.28f;
+      if (local >= active) continue;
+      const float u = local / active;
+      const float start = hash01(static_cast<uint32_t>(cycle) * 31U +
+                                 static_cast<uint32_t>(k) * 977U);
+      const float head = frac(start * 0.62f + u * 0.32f + 0.06f);
+      const float behind = frac(head - p);
+      const float tail = 0.22f;
+      if (behind < tail) {
+        const float k2 = 1.0f - behind / tail;
+        out = rgbAddScaled(
+            out, samplePalette(palette, 1.0f - behind / tail * 0.62f),
+            k2 * k2);
+      }
+    }
+    return out;
+  }
+
+  static Rgb renderTide(const Palette& palette, float p, float t) {
+    const float a = unitSin(p - t * 0.11f);
+    const float b = unitSin(p * 2.0f + t * 0.07f + 0.27f);
+    const float v = clamp01(0.65f * a + 0.35f * b);
+    const float intensity = 0.32f + 0.68f * powf(v, 1.3f);
+    return rgbScale(samplePalette(palette, 0.08f + 0.84f * v), intensity);
+  }
+
+  static Rgb renderCandle(const Palette& palette, uint16_t i, float t) {
+    const float h = hash01(static_cast<uint32_t>(i) * 2654435761UL + 5U);
+    float wobble = 0.5f;
+    wobble += 0.22f * sinf(t * 9.7f);
+    wobble += 0.14f * sinf(t * 15.3f + 1.7f);
+    wobble += 0.09f * sinf(t * 23.1f + 0.4f);
+    wobble += 0.05f * sinf(t * 37.0f);
+    wobble = clamp01(wobble);
+    const float local = 0.5f + 0.5f * sinf(6.28318530718f *
+                                          (t * 0.35f * (0.5f + h) + h) + h * 3.0f);
+    const float pos = 0.30f + 0.45f * wobble + 0.04f * local;
+    const float intensity = 0.30f + 0.70f * (0.45f + 0.55f * wobble);
+    return rgbScale(samplePalette(palette, pos), intensity);
+  }
+
+  static Rgb renderPlasma(const Palette& palette, float p, float t) {
+    float v = sinf(6.28318530718f * (p * 3.0f + t * 0.13f));
+    v += 0.62f * sinf(6.28318530718f * (p * 5.0f - t * 0.19f + 0.3f));
+    v += 0.40f * sinf(6.28318530718f * (p * 2.0f + t * 0.07f + 0.6f));
+    const float n = clamp01(0.5f + v / 4.0f);
+    const float intensity = 0.55f + 0.45f * unitSin(p * 4.0f - t * 0.09f + n);
+    return rgbScale(samplePalette(palette, n + t * 0.018f), intensity);
+  }
+
+  static Rgb renderConfetti(const Palette& palette, uint16_t i, float t) {
+    const uint32_t seed = static_cast<uint32_t>(i) * 1597334677UL + 91U;
+    const float h = hash01(seed);
+    const float rate = 0.35f + 0.55f * hash01(seed ^ 0x5BD1E995UL);
+    const float flow = t * rate + h * 5.0f;
+    const int cycle = static_cast<int>(floorf(flow));
+    const float f = flow - floorf(flow);
+    float burst = 0.0f;
+    if (f < 0.28f) {
+      const float k = 1.0f - f / 0.28f;
+      burst = k * k;
+    }
+    const float hue =
+        hash01(seed + static_cast<uint32_t>(cycle) * 2891336453UL + 0x9E37U);
+    return rgbScale(samplePalette(palette, hue), 0.035f + 0.965f * burst);
+  }
+};
+
+}  // namespace moon

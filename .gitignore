@@ -1,0 +1,21 @@
+# Build artifacts and local tools
+.build/
+.tools/
+.dart_tool/
+.flutter-plugins-dependencies
+**/build/
+**/dist/
+**/.gradle/
+**/.idea/
+*.iml
+*.log
+*.apk
+*.bin
+*.elf
+*.map
+
+# Local machine paths and secrets
+**/local.properties
+**/secrets.h
+**/ota_secrets.h
+.env

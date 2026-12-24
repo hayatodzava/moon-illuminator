@@ -1,0 +1,41 @@
+name: moon_app
+description: "Управление светильником «Луна» на ESP8266: анимации, палитры, температура и расписание."
+publish_to: 'none'
+version: 0.2.0+2
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  crypto: ^3.0.6
+  http: ^1.7.0
+  path_provider: ^2.1.5
+  # Как и shared_preferences_android: версии 2.3.x тянут jni/NDK 28.2.
+  # Для сохранения прошивки в памяти телефона достаточно 2.2.23 без jni.
+  path_provider_android: 2.2.23
+  shared_preferences: ^2.5.6
+  # Как и в проекте торшера: 2.4.28 работает через method channel и не тянет
+  # нативный NDK 28.2/jni, которого нет в локальном Android SDK.
+  shared_preferences_android: 2.4.28
+  url_launcher: ^6.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: MoonSans
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
