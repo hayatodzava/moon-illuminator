@@ -20,7 +20,11 @@ class MoonController extends ChangeNotifier {
     this.pollInterval = const Duration(seconds: 3),
     this.firmwareRestartTimeout = const Duration(seconds: 45),
     this.firmwareRestartPoll = const Duration(seconds: 1),
+    this.offlineGrace = const Duration(seconds: 12),
+    this.offlineMinimumFailures = 2,
+    DateTime Function()? clock,
   }) : _api = api ?? MoonApi(),
+       _now = clock ?? DateTime.now,
        _discovery =
            discovery ??
            CompositeDiscoveryService([
@@ -35,6 +39,9 @@ class MoonController extends ChangeNotifier {
   final Duration pollInterval;
   final Duration firmwareRestartTimeout;
   final Duration firmwareRestartPoll;
+  final Duration offlineGrace;
+  final int offlineMinimumFailures;
+  final DateTime Function() _now;
 
   ConnectionPhase _phase = ConnectionPhase.starting;
   DeviceEndpoint? _endpoint;
@@ -51,6 +58,8 @@ class MoonController extends ChangeNotifier {
   int _pendingStateOps = 0;
   int _connectionAttempt = 0;
   int _statusRevision = 0;
+  int _consecutiveFailures = 0;
+  DateTime? _degradedSince;
   String? _lastError;
   String? _actionError;
   String? _wifiForgottenMessage;
@@ -73,6 +82,10 @@ class MoonController extends ChangeNotifier {
   bool get wifiSetupRequired => _wifiForgottenMessage != null;
   DateTime? get lastStatusAt => _lastStatusAt;
   bool get isOnline => _phase == ConnectionPhase.online;
+  /// Идут повторные попытки после единичного сбоя, но UI ещё считается
+  /// онлайн (короткий провал связи не должен мигать красным баннером).
+  bool get isReconnecting =>
+      _phase == ConnectionPhase.online && _consecutiveFailures > 0;
 
   Future<void> start() async {
     if (_started) return;
@@ -136,9 +149,11 @@ class MoonController extends ChangeNotifier {
       _status = freshStatus.withCommandsCount(freshCommands.length);
       _commands = _sortCommands(freshCommands);
       _phase = ConnectionPhase.online;
+      _consecutiveFailures = 0;
+      _degradedSince = null;
       _lastError = null;
       _wifiForgottenMessage = null;
-      _lastStatusAt = DateTime.now();
+      _lastStatusAt = _now();
       _statusRevision++;
       _safeNotify();
 
@@ -249,7 +264,9 @@ class MoonController extends ChangeNotifier {
       }
       _status = freshStatus.withCommandsCount(_commands.length);
       _phase = ConnectionPhase.online;
-      _lastStatusAt = DateTime.now();
+      _consecutiveFailures = 0;
+      _degradedSince = null;
+      _lastStatusAt = _now();
       _lastError = null;
       _statusRevision++;
       _safeNotify();
@@ -257,8 +274,20 @@ class MoonController extends ChangeNotifier {
     } on Object catch (error) {
       if (_disposed || _endpoint != endpoint) return false;
       if (_phase == ConnectionPhase.online) {
-        _phase = ConnectionPhase.offline;
-        _lastError = _messageFor(error);
+        // Гистерезис: одиночные таймауты/обрывы на 2–8 секунд не переключают
+        // интерфейс в офлайн. Показываем последнее состояние и молча
+        // опрашиваем дальше; красный статус — только после устойчивой потери.
+        final now = _now();
+        _degradedSince ??= now;
+        _consecutiveFailures++;
+        final elapsed = now.difference(_degradedSince!);
+        if (_consecutiveFailures >= offlineMinimumFailures &&
+            elapsed >= offlineGrace) {
+          _phase = ConnectionPhase.offline;
+          _lastError = _messageFor(error);
+        }
+        // Уведомляем и при первом коротком сбое: шапка показывает мягкое
+        // «Проверяем связь…», а сами настройки остаются доступными.
         _safeNotify();
       }
       return false;
@@ -365,7 +394,9 @@ class MoonController extends ChangeNotifier {
       if (_disposed || _endpoint != endpoint) return false;
       _status = fresh.withCommandsCount(_commands.length);
       _phase = ConnectionPhase.online;
-      _lastStatusAt = DateTime.now();
+      _consecutiveFailures = 0;
+      _degradedSince = null;
+      _lastStatusAt = _now();
       _lastError = null;
       _actionError = null;
       _statusRevision++;
@@ -440,6 +471,9 @@ class MoonController extends ChangeNotifier {
 
   Future<bool> setCurrentLimit(int milliamps) =>
       updateState(LightPatch(currentLimitMa: milliamps));
+
+  Future<bool> setClockClockwise(bool clockwise) =>
+      updateState(LightPatch(clockClockwise: clockwise));
 
   Future<bool> togglePower() {
     final current = _status;

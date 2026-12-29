@@ -17,11 +17,11 @@
 
 ```json
 {
-  "version": "0.4.0",
-  "file": "moon-controller-0.4.0.bin",
-  "sha256": "cea99c9667b7119855d1e2faf2b7ce1acd8f2407c154a0e7d1152721d122e69a",
-  "size": 412928,
-  "notes": "Сплошной свой цвет, свои двойной и тройной градиенты с позициями, 3D-модели и печатная A4-инструкция."
+  "version": "0.5.0",
+  "file": "moon-controller-0.5.0.bin",
+  "sha256": "ad5115680ef3612366b6ca8b2d12612b6d5d1a9401ec3b1cd034a76fddfdb755",
+  "size": 414512,
+  "notes": "Режим «Часы» на кольце, направление стрелок, автозакрытие окна подключения и гистерезис связи."
 }
 ```
 
@@ -43,7 +43,7 @@
    ```powershell
    arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --build-path .tools/build_moon moon_controller
    .\moon_controller\tests\run_tests.cmd
-   Copy-Item .tools\build_moon\moon_controller.ino.bin moon_controller\dist\moon-controller-0.4.0.bin -Force
+   Copy-Item .tools\build_moon\moon_controller.ino.bin moon_controller\dist\moon-controller-0.5.0.bin -Force
    ```
 
 3. **Собрать и проверить приложение.**
@@ -53,7 +53,7 @@
    flutter analyze
    flutter test
    flutter build apk --release
-   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\moon-app-0.4.0.apk -Force
+   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\moon-app-0.5.0.apk -Force
    ```
 
    Новые зависимости проверять на отсутствие `jni`: `path_provider_android`
@@ -64,9 +64,9 @@
    регистре, размер в байтах):
 
    ```powershell
-   Get-FileHash moon_controller\dist\moon-controller-0.4.0.bin -Algorithm SHA256
-   Get-FileHash moon_app\dist\moon-app-0.4.0.apk -Algorithm SHA256
-   (Get-Item moon_controller\dist\moon-controller-0.4.0.bin).Length
+   Get-FileHash moon_controller\dist\moon-controller-0.5.0.bin -Algorithm SHA256
+   Get-FileHash moon_app\dist\moon-app-0.5.0.apk -Algorithm SHA256
+   (Get-Item moon_controller\dist\moon-controller-0.5.0.bin).Length
    ```
 
 5. **Закоммитить исходники и поставить тег** `vX.Y.Z`, затем запушить ветку и
@@ -75,9 +75,9 @@
    лежат файлы):
 
    ```powershell
-   gh release create v0.4.0 --repo hayatodzava/moon-illuminator `
-     --title "Луна v0.4.0" --notes-file RELEASE_NOTES.md `
-     moon-app-0.4.0.apk moon-controller-0.4.0.bin firmware.json
+   gh release create v0.5.0 --repo hayatodzava/moon-illuminator `
+     --title "Луна v0.5.0" --notes-file RELEASE_NOTES.md `
+     moon-app-0.5.0.apk moon-controller-0.5.0.bin firmware.json
    ```
 
    Проверить, что релиз не черновик и не «pre-release», а `releases/latest`

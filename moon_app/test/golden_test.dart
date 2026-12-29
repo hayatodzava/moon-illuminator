@@ -262,6 +262,52 @@ void main() {
     );
   });
 
+  testWidgets('golden: режим часов и направление', (tester) async {
+    _useRetinaView(tester);
+    final api = FakeMoonApi(
+      status: makeStatus(
+        power: true,
+        brightness: 78,
+        mode: 'clock',
+        palette: 'custom3',
+        customColor: 0x0B1026,
+        gradientColor2: 0xFFB86B,
+        gradientColor3: 0x4D8DFF,
+        clockClockwise: true,
+        speed: 48,
+        temperature: 23.8,
+        localTime: '2026-12-29 03:00:00',
+      ),
+    );
+    final controller = await startedController(api: api);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _shotKey,
+        child: MoonApp(
+          key: UniqueKey(),
+          controller: controller,
+          autoCheckUpdates: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byKey(_shotKey),
+      matchesGoldenFile('goldens/clock.png'),
+    );
+
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -860),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byKey(_shotKey),
+      matchesGoldenFile('goldens/clock_controls.png'),
+    );
+  });
+
   testWidgets('golden: свой двойной градиент', (tester) async {
     final (controller, _) = await _start(tester);
     await tester.pumpWidget(

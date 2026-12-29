@@ -674,7 +674,22 @@ void serviceLeds(uint32_t now) {
   const uint8_t effective = effectiveBrightnessPercent();
   moon::Palette customPalette{};
   const moon::Palette* palette = nullptr;
-  if (config.state.palette == moon::PALETTE_CUSTOM_INDEX) {
+  if (config.state.mode == moon::MODE_CLOCK) {
+    // Для часов важны роли цветов в порядке выбора, а не их позиции-градиент.
+    if (config.state.palette == moon::PALETTE_CUSTOM_INDEX) {
+      customPalette = moon::makeClockPalette(config.state.customColor);
+    } else if (config.state.palette == moon::PALETTE_CUSTOM2_INDEX) {
+      customPalette = moon::makeClockPalette(
+          config.state.customColor, config.state.gradientColor2, 0, 2);
+    } else if (config.state.palette == moon::PALETTE_CUSTOM3_INDEX) {
+      customPalette = moon::makeClockPalette(
+          config.state.customColor, config.state.gradientColor2,
+          config.state.gradientColor3, 3);
+    }
+    palette = config.state.palette < moon::PALETTE_COUNT
+                  ? &moon::PALETTES[config.state.palette]
+                  : &customPalette;
+  } else if (config.state.palette == moon::PALETTE_CUSTOM_INDEX) {
     customPalette = moon::makeCustomPalette(config.state.customColor);
     palette = &customPalette;
   } else if (config.state.palette == moon::PALETTE_CUSTOM2_INDEX) {
@@ -691,8 +706,18 @@ void serviceLeds(uint32_t now) {
   } else {
     palette = &moon::PALETTES[config.state.palette];
   }
+  uint16_t clockMinute = 0xFFFF;
+  if (config.state.mode == moon::MODE_CLOCK) {
+    const time_t nowSeconds = time(nullptr);
+    struct tm localClock{};
+    if (clockIsValid(nowSeconds) && readLocalTime(nowSeconds, &localClock)) {
+      clockMinute = static_cast<uint16_t>(localClock.tm_hour * 60 +
+                                          localClock.tm_min);
+    }
+  }
   renderer.render(config.state.mode, *palette, cfg::LED_COUNT, now,
-                  config.state.speed, frameBuffer);
+                  config.state.speed, frameBuffer, clockMinute,
+                  config.state.clockDirection == 0);
   for (uint16_t i = 0; i < cfg::LED_COUNT; ++i) {
     leds[i] = CRGB(frameBuffer[i].r, frameBuffer[i].g, frameBuffer[i].b);
   }
@@ -906,6 +931,7 @@ void sendState() {
   for (uint8_t i = 0; i < 3; ++i) {
     positions.add(config.state.gradientPositions[i]);
   }
+  doc["clockClockwise"] = config.state.clockDirection == 0;
   doc["speed"] = config.state.speed;
   doc["currentLimitMa"] = config.currentLimitMa;
   doc["powerLimited"] = FastLED.isPowerLimited();
@@ -1158,6 +1184,14 @@ void handlePutState() {
       return;
     }
     next.speed = static_cast<uint8_t>(value);
+    ++fields;
+  }
+  if (!object["clockClockwise"].isNull()) {
+    if (!object["clockClockwise"].is<bool>()) {
+      sendError(400, "invalid_clock_direction");
+      return;
+    }
+    next.clockDirection = object["clockClockwise"].as<bool>() ? 0 : 1;
     ++fields;
   }
   bool currentLimitChanged = false;

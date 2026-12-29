@@ -63,8 +63,8 @@ Future<void> _forgetWifiFromSheet(
   }
 }
 
-Future<void> showDeviceSheet(BuildContext context, MoonController controller) {
-  return showModalBottomSheet<void>(
+Future<void> showDeviceSheet(BuildContext context, MoonController controller) async {
+  final connected = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -74,12 +74,81 @@ Future<void> showDeviceSheet(BuildContext context, MoonController controller) {
     ),
     builder: (sheetContext) => DeviceSheet(controller: controller),
   );
+  if (connected == true && context.mounted) {
+    final status = controller.status;
+    final address = status != null && status.ip.isNotEmpty
+        ? status.ip
+        : controller.endpoint?.authority ?? '';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            address.isEmpty
+                ? 'Подключено: Луна'
+                : 'Подключено: Луна · $address',
+          ),
+        ),
+      );
+  }
 }
 
-class DeviceSheet extends StatelessWidget {
+class DeviceSheet extends StatefulWidget {
   const DeviceSheet({super.key, required this.controller});
 
   final MoonController controller;
+
+  @override
+  State<DeviceSheet> createState() => _DeviceSheetState();
+}
+
+class _DeviceSheetState extends State<DeviceSheet> {
+  static const Duration _autoCloseDelay = Duration(milliseconds: 800);
+
+  Timer? _autoCloseTimer;
+  bool _closed = false;
+  late ConnectionPhase _lastPhase;
+
+  MoonController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPhase = controller.phase;
+    controller.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    final phase = controller.phase;
+    final previous = _lastPhase;
+    _lastPhase = phase;
+    if (!mounted || _closed) return;
+    if (phase == ConnectionPhase.online &&
+        previous != ConnectionPhase.online) {
+      // Подключение действительно завершилось (в том числе по фоновому
+      // опросу, а не только по кнопке). Даём увидеть зелёный баннер и
+      // закрываем окно сами.
+      _autoCloseTimer ??= Timer(_autoCloseDelay, _finishConnected);
+    } else if (phase != ConnectionPhase.online &&
+        previous == ConnectionPhase.online) {
+      _autoCloseTimer?.cancel();
+      _autoCloseTimer = null;
+    }
+  }
+
+  void _finishConnected() {
+    _autoCloseTimer = null;
+    if (!mounted || _closed) return;
+    _closed = true;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  void dispose() {
+    _autoCloseTimer?.cancel();
+    controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +205,8 @@ class DeviceSheet extends StatelessWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 14),
+                  _ConnectionBanner(controller: controller),
                   if (status != null) ...[
                     const SizedBox(height: 14),
                     Container(
@@ -251,11 +322,6 @@ class DeviceSheet extends StatelessWidget {
                   DeviceFinder(
                     controller: controller,
                     autoDiscoverOnInit: true,
-                    onConnected: () {
-                      if (Navigator.of(context).canPop()) {
-                        Navigator.of(context).pop();
-                      }
-                    },
                   ),
                   if (status != null &&
                       status.wifiProvisioned &&
@@ -292,6 +358,105 @@ class DeviceSheet extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Крупный баннер состояния подключения в окне «Подключение».
+class _ConnectionBanner extends StatelessWidget {
+  const _ConnectionBanner({required this.controller});
+
+  final MoonController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = controller.status;
+    final online = controller.isOnline;
+    final reconnecting = controller.isReconnecting;
+    final connecting =
+        controller.phase == ConnectionPhase.connecting ||
+        controller.phase == ConnectionPhase.starting;
+
+    final Color color;
+    final Widget leading;
+    final String title;
+    final String subtitle;
+    if (online && !reconnecting) {
+      color = AppColors.green;
+      leading = Icon(
+        Icons.check_circle_rounded,
+        color: color,
+        size: 28,
+      );
+      title = 'Подключено';
+      final address = status != null && status.ip.isNotEmpty
+          ? status.ip
+          : controller.endpoint?.authority ?? '';
+      final version = status?.version ?? '';
+      subtitle = [
+        'Луна',
+        if (address.isNotEmpty) address,
+        if (version.isNotEmpty) 'прошивка $version',
+      ].join(' · ');
+    } else if (reconnecting || connecting) {
+      color = reconnecting ? AppColors.warning : AppColors.accent;
+      leading = reconnecting
+          ? Icon(Icons.sync_rounded, color: color, size: 28)
+          : SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: color,
+              ),
+            );
+      title = reconnecting ? 'Проверяем связь…' : 'Подключение…';
+      subtitle = 'Ищем луну в сети и проверяем ответ';
+    } else {
+      color = AppColors.red;
+      leading = Icon(Icons.wifi_off_rounded, color: color, size: 28);
+      title = 'Нет связи';
+      subtitle =
+          controller.lastError ??
+          'Лампа не найдена. Проверьте, что она в той же сети 2,4 ГГц.';
+    }
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          leading,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  key: const Key('connection-banner-title'),
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(fontSize: 11.8, height: 1.35),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

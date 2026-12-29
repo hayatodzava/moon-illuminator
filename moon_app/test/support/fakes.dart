@@ -21,6 +21,7 @@ DeviceStatus makeStatus({
   int gradientColor2 = 0x4D8DFF,
   int gradientColor3 = 0xFF4D8A,
   List<int> gradientPositions = const [0, 128, 192],
+  bool clockClockwise = true,
   int currentLimitMa = 1800,
   bool powerLimited = false,
   int speed = 50,
@@ -57,6 +58,7 @@ DeviceStatus makeStatus({
     gradientColor2: gradientColor2,
     gradientColor3: gradientColor3,
     gradientPositions: gradientPositions,
+    clockClockwise: clockClockwise,
     currentLimitMa: currentLimitMa,
     powerLimited: powerLimited,
     speed: speed,
@@ -95,6 +97,7 @@ Map<String, dynamic> statusJson() {
     'color2': 0x4D8DFF,
     'color3': 0xFF4D8A,
     'positions': [0, 128, 192],
+    'clockClockwise': true,
     'currentLimitMa': 1800,
     'powerLimited': false,
     'speed': 50,
@@ -133,6 +136,7 @@ DeviceStatus cloneStatus(
   int? gradientColor2,
   int? gradientColor3,
   List<int>? gradientPositions,
+  bool? clockClockwise,
   int? currentLimitMa,
   bool? powerLimited,
   int? speed,
@@ -156,6 +160,7 @@ DeviceStatus cloneStatus(
     gradientColor2: gradientColor2 ?? s.gradientColor2,
     gradientColor3: gradientColor3 ?? s.gradientColor3,
     gradientPositions: gradientPositions ?? s.gradientPositions,
+    clockClockwise: clockClockwise ?? s.clockClockwise,
     currentLimitMa: currentLimitMa ?? s.currentLimitMa,
     powerLimited: powerLimited ?? s.powerLimited,
     speed: speed ?? s.speed,
@@ -243,6 +248,7 @@ class FakeMoonApi implements MoonApiClient {
     final newGradientColor2 = patch.color2 ?? status.gradientColor2;
     final newGradientColor3 = patch.color3 ?? status.gradientColor3;
     final newGradientPositions = patch.positions ?? status.gradientPositions;
+    final newClockClockwise = patch.clockClockwise ?? status.clockClockwise;
     final newCurrentLimit = patch.currentLimitMa ?? status.currentLimitMa;
     final effectivePalette = patch.palette != null
         ? patch.palette!
@@ -265,6 +271,7 @@ class FakeMoonApi implements MoonApiClient {
       gradientColor2: newGradientColor2,
       gradientColor3: newGradientColor3,
       gradientPositions: newGradientPositions,
+      clockClockwise: newClockClockwise,
       currentLimitMa: newCurrentLimit,
       speed: newSpeed,
       effectiveBrightness: effective,
@@ -375,6 +382,9 @@ Future<MoonController> startedController({
   FakeDiscoveryService? discovery,
   Duration firmwareRestartTimeout = const Duration(seconds: 45),
   Duration firmwareRestartPoll = const Duration(seconds: 1),
+  Duration offlineGrace = Duration.zero,
+  int offlineMinimumFailures = 1,
+  DateTime Function()? clock,
 }) async {
   final controller = MoonController(
     api: api ?? FakeMoonApi(),
@@ -383,6 +393,9 @@ Future<MoonController> startedController({
     pollInterval: Duration.zero,
     firmwareRestartTimeout: firmwareRestartTimeout,
     firmwareRestartPoll: firmwareRestartPoll,
+    offlineGrace: offlineGrace,
+    offlineMinimumFailures: offlineMinimumFailures,
+    clock: clock,
   );
   await controller.start();
   return controller;
@@ -426,8 +439,8 @@ class FakeUpdateFeed implements UpdateFeed {
 }
 
 UpdateCatalog makeUpdateCatalog({
-  String appVersion = '0.5.0',
-  String firmwareVersion = '0.4.0',
+  String appVersion = '0.6.0',
+  String firmwareVersion = '0.5.0',
   required Uint8List firmware,
 }) {
   return UpdateCatalog(

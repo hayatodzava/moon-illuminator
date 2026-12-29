@@ -9,12 +9,15 @@ import 'support/fakes.dart';
 
 void main() {
   group('каталог и пользовательский цвет', () {
-    test('16 эффектов, 14 встроенных палитр и виртуальная custom', () {
-      expect(kEffects, hasLength(16));
+    test('17 эффектов, 14 встроенных палитр и виртуальная custom', () {
+      expect(kEffects, hasLength(17));
       expect(kPalettes, hasLength(14));
-      expect(kEffects.map((e) => e.id).toSet(), hasLength(16));
+      expect(kEffects.map((e) => e.id).toSet(), hasLength(17));
       expect(kPalettes.map((p) => p.id).toSet(), hasLength(14));
       expect(isKnownEffect('solid'), isTrue);
+      expect(isKnownEffect('clock'), isTrue);
+      expect(effectFor('clock').title, 'Часы');
+      expect(kEffects.last.id, 'clock');
       expect(isKnownEffect('nope'), isFalse);
       expect(isKnownPalette('prism'), isTrue);
       expect(isKnownPalette('custom'), isTrue);
@@ -557,6 +560,192 @@ void main() {
       );
       expect(DiscoveredDevice.tryParsePacket(utf8.encode('not json')), isNull);
       expect(DiscoveredDevice.tryParsePacket(utf8.encode('[]')), isNull);
+    });
+  });
+
+  group('режим часов', () {
+    const hand = Color(0xFFEEEEEE);
+    const hourHand = Color(0xFFEE0000);
+    const minuteHand = Color(0xFF00EE00);
+    const bg = Color(0xFF0000EE);
+
+    test('номер LED по углу: 3:00, 9:00, 6:00, 18:00 и обратное направление', () {
+      expect(clockLedIndexForAngle(90, true), 61);
+      expect(clockLedIndexForAngle(0, true), 41);
+      expect(clockLedIndexForAngle(270, true), 20);
+      expect(clockLedIndexForAngle(270, false), 61);
+      expect(clockLedIndexForAngle(90, false), 20);
+      expect(clockLedIndexForAngle(180, true), anyOf(0, 81));
+    });
+
+    test('один цвет: фон чёрный, стрелки выбранным цветом; 3:00', () {
+      final roles = clockRolePalette('custom', 0xEEEEEE);
+      final frame = clockLedFrame(roles, minuteOfDay: 3 * 60);
+      expect(frame, hasLength(82));
+      expect(frame.where((c) => c == hand), hasLength(2));
+      expect(frame[61], hand);
+      expect(frame[41], hand);
+      expect(frame.where((c) => c == const Color(0xFF000000)), hasLength(80));
+    });
+
+    test('два цвета: фон = цвет 1, час и минута = цвет 2', () {
+      final roles = clockRolePalette(
+        'custom2',
+        bg.toARGB32() & 0xFFFFFF,
+        color2: hand.toARGB32() & 0xFFFFFF,
+      );
+      expect(roles.colors, [bg, hand]);
+      final frame = clockLedFrame(roles, minuteOfDay: 3 * 60);
+      expect(frame[61], hand);
+      expect(frame[41], hand);
+      expect(frame.where((c) => c == bg), hasLength(80));
+    });
+
+    test('три цвета: фон, час, минута — в порядке выбора, а не по позициям', () {
+      final roles = clockRolePalette(
+        'custom3',
+        bg.toARGB32() & 0xFFFFFF,
+        color2: hourHand.toARGB32() & 0xFFFFFF,
+        color3: minuteHand.toARGB32() & 0xFFFFFF,
+      );
+      expect(roles.colors, [bg, hourHand, minuteHand]);
+      final frame = clockLedFrame(roles, minuteOfDay: 3 * 60);
+      expect(frame[61], hourHand);
+      expect(frame[41], minuteHand);
+      expect(frame.where((c) => c == bg), hasLength(80));
+    });
+
+    test('6:00 и 18:00: часовая стрелка внизу зажигает LED0 и LED81', () {
+      final roles = clockRolePalette(
+        'custom3',
+        bg.toARGB32() & 0xFFFFFF,
+        color2: hourHand.toARGB32() & 0xFFFFFF,
+        color3: minuteHand.toARGB32() & 0xFFFFFF,
+      );
+      for (final minuteOfDay in [6 * 60, 18 * 60]) {
+        final frame = clockLedFrame(roles, minuteOfDay: minuteOfDay);
+        expect(frame[0], hourHand);
+        expect(frame[81], hourHand);
+        expect(frame[41], minuteHand);
+        expect(frame.where((c) => c != bg), hasLength(3));
+      }
+    });
+
+    test('6:30, 3:45, 23:59 и перекрытие стрелок в 12:00', () {
+      final roles = clockRolePalette(
+        'custom3',
+        bg.toARGB32() & 0xFFFFFF,
+        color2: hourHand.toARGB32() & 0xFFFFFF,
+        color3: minuteHand.toARGB32() & 0xFFFFFF,
+      );
+      final sixThirty = clockLedFrame(roles, minuteOfDay: 6 * 60 + 30);
+      expect(sixThirty[0], minuteHand);
+      expect(sixThirty[81], minuteHand);
+      expect(sixThirty[3], hourHand);
+      final threeFortyFive = clockLedFrame(roles, minuteOfDay: 3 * 60 + 45);
+      expect(threeFortyFive[66], hourHand);
+      expect(threeFortyFive[20], minuteHand);
+      final endOfDay = clockLedFrame(roles, minuteOfDay: 23 * 60 + 59);
+      expect(endOfDay[40], hourHand);
+      expect(endOfDay[39], minuteHand);
+      final noon = clockLedFrame(roles, minuteOfDay: 12 * 60);
+      expect(noon[41], minuteHand);
+      expect(noon.where((c) => c == hourHand), isEmpty);
+      expect(noon.where((c) => c != bg), hasLength(1));
+    });
+
+    test('время не синхронизировано — только фон', () {
+      final roles = clockRolePalette(
+        'custom3',
+        bg.toARGB32() & 0xFFFFFF,
+        color2: hourHand.toARGB32() & 0xFFFFFF,
+        color3: minuteHand.toARGB32() & 0xFFFFFF,
+      );
+      final frame = clockLedFrame(roles);
+      expect(frame.every((c) => c == bg), isTrue);
+      final oneColor = clockLedFrame(clockRolePalette('custom', 0xEEEEEE));
+      expect(
+        oneColor.every((c) => c == const Color(0xFF000000)),
+        isTrue,
+      );
+    });
+
+    test('встроенные палитры: 3+ цветов — фон/час/минута; перебор всех минут', () {
+      for (final palette in kPalettes) {
+        final roles = clockRolePalette(palette.id, kDefaultCustomColor);
+        expect(roles.colors, palette.colors);
+        final frame = clockLedFrame(roles, minuteOfDay: 9 * 60);
+        if (roles.colors.length >= 3) {
+          expect(frame[20], roles.colors[1]);
+          expect(frame[41], roles.colors[2]);
+        } else {
+          expect(frame[20], roles.colors[1]);
+          expect(frame[41], roles.colors[1]);
+        }
+        expect(frame.where((c) => c == roles.colors[0]).length, greaterThan(75));
+      }
+      final roles = clockRolePalette(
+        'custom3',
+        bg.toARGB32() & 0xFFFFFF,
+        color2: hourHand.toARGB32() & 0xFFFFFF,
+        color3: minuteHand.toARGB32() & 0xFFFFFF,
+      );
+      for (var minute = 0; minute < 1440; minute++) {
+        for (final clockwise in [true, false]) {
+          final frame = clockLedFrame(
+            roles,
+            minuteOfDay: minute,
+            clockwise: clockwise,
+          );
+          expect(frame, hasLength(82));
+          final lit = frame.where((c) => c != bg).length;
+          expect(lit, inInclusiveRange(1, 4));
+          expect(frame.where((c) => c == hourHand).length, inInclusiveRange(0, 2));
+          expect(
+            frame.where((c) => c == minuteHand).length,
+            inInclusiveRange(1, 2),
+          );
+        }
+      }
+    });
+
+    test('статус: clockClockwise разбирается, старый ответ — по часовой', () {
+      final clockwise = DeviceStatus.fromJson(statusJson());
+      expect(clockwise.clockClockwise, isTrue);
+      expect(clockwise.withCommandsCount(3).clockClockwise, isTrue);
+      final reverse = DeviceStatus.fromJson(
+        statusJson()..['clockClockwise'] = false,
+      );
+      expect(reverse.clockClockwise, isFalse);
+      expect(reverse.withCommandsCount(3).clockClockwise, isFalse);
+      final old = DeviceStatus.fromJson(statusJson()..remove('clockClockwise'));
+      expect(old.clockClockwise, isTrue);
+      final patch = LightPatch(
+        mode: 'clock',
+        clockClockwise: false,
+        color: 0x112233,
+      );
+      expect(patch.isEmpty, isFalse);
+      expect(patch.toJson(), {
+        'mode': 'clock',
+        'clockClockwise': false,
+        'color': 0x112233,
+      });
+      expect(const LightPatch().isEmpty, isTrue);
+      expect(const LightPatch(clockClockwise: true).isEmpty, isFalse);
+      expect(const LightPatch(clockClockwise: true).toJson(), {
+        'clockClockwise': true,
+      });
+      // clockPalette для custom3 не сортирует цвета по позициям градиента.
+      final status = DeviceStatus.fromJson(
+        statusJson()
+          ..['palette'] = 'custom3'
+          ..['color'] = 0x0000EE
+          ..['color2'] = 0xEE0000
+          ..['color3'] = 0x00EE00
+          ..['positions'] = [200, 10, 120],
+      );
+      expect(status.clockPalette.colors, [bg, hourHand, minuteHand]);
     });
   });
 }

@@ -57,6 +57,7 @@ enum ModeId : uint8_t {
   MODE_CANDLE,
   MODE_PLASMA,
   MODE_CONFETTI,
+  MODE_CLOCK,
   MODE_ENUM_END
 };
 
@@ -208,6 +209,19 @@ inline Palette makeCustom3Palette(uint32_t c1, uint32_t c2, uint32_t c3,
   return palette;
 }
 
+// Палитра ролей для режима часов: цвета в порядке выбора, БЕЗ сортировки по
+// позициям. stopCount=1 — один цвет; 2 — фон/стрелки; 3 — фон/час/минута.
+inline Palette makeClockPalette(uint32_t c1, uint32_t c2 = 0,
+                                uint32_t c3 = 0, uint8_t colorCount = 1) {
+  Palette palette{};
+  palette.stopCount = colorCount < 1 ? 1 : (colorCount > 3 ? 3 : colorCount);
+  palette.positioned = 0;
+  palette.stops[0] = Rgb24(c1).toRgb();
+  if (palette.stopCount >= 2) palette.stops[1] = Rgb24(c2).toRgb();
+  if (palette.stopCount >= 3) palette.stops[2] = Rgb24(c3).toRgb();
+  return palette;
+}
+
 // pos зацикливается: 0.0 и 1.0 — одна и та же точка. Для замкнутого кольца
 // последний цвет плавно возвращается к первому, поэтому на стыке LED 81→0 нет
 // скачка градиента. Между соседними опорными цветами — smoothstep.
@@ -256,8 +270,14 @@ inline Rgb samplePalette(const Palette& palette, float pos) {
 class EffectRenderer {
  public:
   void render(uint8_t mode, const Palette& palette, uint16_t count,
-              uint32_t timeMs, uint8_t speed, Rgb* out) const {
+              uint32_t timeMs, uint8_t speed, Rgb* out,
+              uint16_t clockMinuteOfDay = 10 * 60,
+              bool clockClockwise = true) const {
     if (count == 0 || out == nullptr) return;
+    if (mode == MODE_CLOCK) {
+      renderClock(palette, count, clockMinuteOfDay, clockClockwise, out);
+      return;
+    }
     // 50 -> 1.0x, 100 -> 1.75x, 1 -> 0.265x. Время ускоряется, не замедляется
     // настолько, чтобы анимация казалась сломанной.
     const float t =
@@ -318,6 +338,61 @@ class EffectRenderer {
           break;
       }
     }
+  }
+
+  // Часы на кольце из count диодов. Угол 0° — 12 часов, отсчёт по часовой
+  // стрелке (3:00 = 90°, 6:00 = 180°, 9:00 = 270°). LED 0 и LED count-1
+  // расположены по сторонам нижнего стыка и вместе указывают на 6 часов.
+  // Роли цветов (Palette от makeClockPalette):
+  //   1 цвет  — фон выключен, час и минута одним цветом;
+  //   2 цвета — фон = stops[0], час и минута = stops[1];
+  //   3 цвета — фон = stops[0], час = stops[1], минута = stops[2].
+  // Если стрелки совпали на одном диоде, минутная показывает свой цвет.
+  void renderClock(const Palette& palette, uint16_t count,
+                   uint16_t minuteOfDay, bool clockwise, Rgb* out) const {
+    if (count == 0 || out == nullptr) return;
+    Rgb background{0, 0, 0};
+    Rgb hourColor = palette.stops[0];
+    Rgb minuteColor = palette.stops[0];
+    if (palette.stopCount == 2) {
+      background = palette.stops[0];
+      hourColor = palette.stops[1];
+      minuteColor = palette.stops[1];
+    } else if (palette.stopCount >= 3) {
+      background = palette.stops[0];
+      hourColor = palette.stops[1];
+      minuteColor = palette.stops[2];
+    }
+    for (uint16_t i = 0; i < count; ++i) out[i] = background;
+    if (minuteOfDay >= 1440) return;  // время ещё не синхронизировано
+
+    const uint16_t minute = minuteOfDay % 60;
+    const uint16_t hour = (minuteOfDay / 60) % 12;
+    const float hourAngle =
+        (static_cast<float>(hour) + static_cast<float>(minute) / 60.0f) * 30.0f;
+    const float minuteAngle = static_cast<float>(minute) * 6.0f;
+    const float step = 360.0f / static_cast<float>(count);
+
+    auto paintAt = [&](float angleFromTwelve, const Rgb& color) {
+      // Точное попадание в нижнюю точку подсвечивает оба крайних диода.
+      if (fabsf(angleFromTwelve - 180.0f) < 0.001f) {
+        out[0] = color;
+        out[count - 1] = color;
+        return;
+      }
+      float delta = angleFromTwelve - 180.0f;
+      while (delta < 0.0f) delta += 360.0f;
+      while (delta >= 360.0f) delta -= 360.0f;
+      if (!clockwise && delta > 0.0f) delta = 360.0f - delta;
+      long index = lroundf(delta / step - 0.5f);
+      index %= static_cast<long>(count);
+      if (index < 0) index += static_cast<long>(count);
+      out[index] = color;
+    };
+
+    // Сначала часовая, затем минутная: при совпадении минутная важнее.
+    paintAt(hourAngle, hourColor);
+    paintAt(minuteAngle, minuteColor);
   }
 
  private:

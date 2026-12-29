@@ -1,17 +1,17 @@
-# Прошивка «Луна» v0.4.0 для ESP8266 D1 mini Pro
+# Прошивка «Луна» v0.5.0 для ESP8266 D1 mini Pro
 
 Управляет 82 WS2812B в замкнутом кольце на D5, читает комнатный DS18B20 на
 D7, поднимает Wi‑Fi‑портал, принимает HTTP API, обновляется по Wi‑Fi и хранит
-настройки в EEPROM. Версия для OTA: **`0.4.0`**.
+настройки в EEPROM. Версия для OTA: **`0.5.0`**.
 
 ## Файлы
 
 | Файл | Назначение |
 |---|---|
 | `moon_controller.ino` | Прошивка: Wi‑Fi, HTTP, OTA, расписание, EEPROM, вывод LED. |
-| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.4.0"`, границы лимита тока, имя/пароль точки, тайминги. |
-| `catalog.h` | ID 16 эффектов и 17 палитр: 14 встроенных + `custom`, `custom2`, `custom3`. |
-| `effects.h` | 16 анимаций, `Rgb24`, `Palette` с позициями, `makeCustomPalette()` (1 цвет), `makeCustom2Palette()`, `makeCustom3Palette()`, циклический `samplePalette()`. |
+| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.5.0"`, границы лимита тока, имя/пароль точки, тайминги. |
+| `catalog.h` | ID 17 режимов (`clock` добавлен последним) и 17 палитр: 14 встроенных + `custom`, `custom2`, `custom3`. |
+| `effects.h` | 17 режимов (16 анимаций + `MODE_CLOCK`), `Rgb24`, `Palette` с позициями, `makeCustomPalette()` (1 цвет), `makeCustom2Palette()`, `makeCustom3Palette()`, `makeClockPalette()` (роли без сортировки), `renderClock()`, циклический `samplePalette()`. |
 | `wire_utils.h` | Разбор HEX/беззнаковых значений для Wi‑Fi формы. |
 | `wifi_policy.h/.cpp` | Чистая политика первого подключения, fallback точки и забывания сети. |
 | `schedule_engine.h` | Ежедневное расписание на 24 часа без дней недели; тестируется на ПК. |
@@ -28,10 +28,10 @@ arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --warnings defaul
 .\moon_controller\tests\run_tests.cmd
 ```
 
-Финальная сборка v0.4.0: RAM 37 512 / 80 192 (46 %), IRAM 61 459 / 65 536
-(93 %), flash‑код 370 480 / 1 048 576 (35 %). Бинарник
-`moon-controller-0.4.0.bin` — **412 928 байт**, SHA‑256
-`cea99c9667b7119855d1e2faf2b7ce1acd8f2407c154a0e7d1152721d122e69a`,
+Финальная сборка v0.5.0: RAM 37 548 / 80 192 (46 %), IRAM 61 459 / 65 536
+(93 %), flash‑код 372 016 / 1 048 576 (35 %). Бинарник
+`moon-controller-0.5.0.bin` — **414 512 байт**, SHA‑256
+`ad5115680ef3612366b6ca8b2d12612b6d5d1a9401ec3b1cd034a76fddfdb755`,
 заголовок `0xE9`. Arduino CLI с конфигурацией Arduino IDE дал побайтно тот же
 бинарник. `static_assert` проверяет размеры `LightState=18`, `Command=14`,
 старая раскладка v3=508, новая `PersistedConfig` v4=**466 байт** ≤512.
@@ -43,8 +43,8 @@ Flash Size **`4MB (FS:2MB OTA:~1019KB)`**, Erase Flash `All Flash Contents`.
 другой скетчбук/CLI, при `FastLED.h: No such file` проверьте, что все четыре
 библиотеки лежат в его `libraries`.
 
-**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.4.0
-обновление возможно из приложения v0.4.0; прошивка отдаёт `/api/status` с
+**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.5.0
+обновление возможно из приложения v0.5.0; прошивка отдаёт `/api/status` с
 `version` и принимает образ. При несовпадении `real/configured` flash в
 Serial — пересобрать с правильным FQBN/Flash Size. На реальной плате
 авторами не запускалось, проверены сборка и host‑тесты.
@@ -76,9 +76,9 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 
 ## `config.h`
 
-| Константа | v0.4.0 | Смысл |
+| Константа | v0.5.0 | Смысл |
 |---|---|---|
-| `FIRMWARE_VERSION` | `"0.4.0"` | `/api/status`, mDNS TXT и OTA. |
+| `FIRMWARE_VERSION` | `"0.5.0"` | `/api/status`, mDNS TXT и OTA. |
 | `LED_PIN` / `TEMP_PIN` | D5 / D7 | Лента / 1‑Wire. |
 | `LED_COUNT` | 82 | Замкнутое кольцо, стык внизу. |
 | `CURRENT_LIMIT_MA` | 1800 | Умолчание лимита, меняется в приложении и хранится в EEPROM. |
@@ -97,7 +97,7 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 - Нет сети 30 с → AP поднимается, но `WiFi.begin` продолжает попытки каждые
   20 с даже при открытом портале; успешное подключение гасит портал.
 - mDNS: `moonlamp.local`, HTTP‑сервис и TXT `device=moonlamp`,
-`version=0.4.0`. mDNS полезен для имени, но приложение находит лампу также
+  `version=0.5.0`. mDNS полезен для имени, но приложение находит лампу также
   активным HTTP‑сканом /24 и UDP‑broadcast.
 - `POST /api/wifi/forget`: отвечает `{ok:true,forgetScheduled:true,delayMs:700}`,
   через ~0,7 с стирает SSID/пароль из EEPROM, отключает STA, останавливает
@@ -113,8 +113,10 @@ EEPROM‑блок 512 байт. Текущая раскладка `PersistedConf
 `Command` (14 байт), CRC. `LightState` (выравнивание 1, без `#pragma pack`):
 `Rgb24 customColor` (3 байта), `Rgb24 gradientColor2` (3), `Rgb24
 gradientColor3` (3), `gradientPositions[3]` (0..255), `power`, `brightness`
-1..100, `mode` 0..15, `palette` 0..16 (`14 = custom`, `15 = custom2`,
-`16 = custom3`), `speed` 1..100, резервный байт. `Rgb24` — три байта R/G/B,
+1..100, `mode` 0..16 (`16 = clock`, часы), `palette` 0..16 (`14 = custom`,
+`15 = custom2`, `16 = custom3`), `speed` 1..100, `clockDirection` (0 — по
+часовой, 1 — против; раньше здесь был резервный байт, у записей v0.4 он
+равен 0). `Rgb24` — три байта R/G/B,
 свободно присваивается из `uint32_t` и обратно. Для активного `custom2`
 позиции 0 и 1 различны; для `custom3` различны все три.
 `Command`: `id` 1..65535, `minuteOfDay` **0..1439**, `Rgb24 customColor`,
@@ -146,6 +148,11 @@ gradientColor3` (3), `gradientPositions[3]` (0..255), `power`, `brightness`
   `daysMask`/`enabled` отбрасываются (команды ежедневные), `customColor`
   получает `#FFB86B`, лимит — 1800, новые градиенты — умолчания. Битый/чужой
   CRC → пустой конфиг с точкой настройки.
+- **Обновление v0.4.0 → v0.5.0:** раскладка остаётся **v4** (466 байт),
+  миграция не нужна. Прежний резервный байт `LightState` стал
+  `clockDirection`: 0 — часы по часовой, 1 — против; у сохранений v0.4 он
+  был 0, поэтому после обновления часы идут по часовой. Wi‑Fi, лимит тока,
+  свет, цвета и команды сохраняются.
 
 ## HTTP API
 
@@ -159,7 +166,7 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 
 ```json
 {
-  "device": "moonlamp", "version": "0.4.0",
+  "device": "moonlamp", "version": "0.5.0",
   "power": true, "brightness": 70, "mode": "breathe", "palette": "custom3",
   "color": 3368652, "color2": 2280584, "color3": 16731530,
   "positions": [20, 100, 180],
@@ -171,6 +178,7 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
   "wifiMode": "home", "ip": "192.168.1.42", "rssi": -58, "apSsid": "",
   "hostname": "moonlamp", "port": 80, "timeSynced": true, "epoch": 1798123456,
   "localTime": "2026-12-24 20:01:00", "timezone": "Europe/Moscow (UTC+3)",
+  "clockClockwise": true,
   "commandsCount": 3, "clockSource": "ntp"
 }
 ```
@@ -182,6 +190,9 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 стыка, далее по ленте. Для `custom2` используются первые две позиции, для
 `custom3` — все три; у активного градиента занимающие места должны быть
 различны. `palette:"custom"` — сплошной `color`, без градиента.
+`clockClockwise` — направление стрелок в режиме `clock`: `true` — по часовой
+стрелке (по умолчанию), `false` — против. Время для стрелок берётся из
+`localTime`/NTP на лампе; пока время не синхронизировано, светится только фон.
 `temperature` = `null` и `temperatureValid:false`, если датчик не отвечает;
 на яркость это не влияет. `powerLimited` — FastLED снизила последний кадр из‑за
 `currentLimitMa`.
@@ -191,12 +202,14 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 Одно или несколько полей: `power` (bool), `brightness` (1..100), `mode` (ID),
 `palette` (ID, включая `"custom"`, `"custom2"`, `"custom3"`), `color`, `color2`,
 `color3` (int 0…0xFFFFFF), `positions` (массив ровно из 3 целых 0..255),
-`speed` (1..100), `currentLimitMa` (int 100…5000). Тело ≤ 512 байт.
+`speed` (1..100), `currentLimitMa` (int 100…5000), `clockClockwise` (bool).
+Тело ≤ 512 байт.
 
 ```json
 {"power": true, "brightness": 45, "mode": "stars", "palette": "custom3",
  "color": 3368652, "color2": 2280584, "color3": 16731530,
- "positions": [20, 100, 180], "speed": 60, "currentLimitMa": 2500}
+ "positions": [20, 100, 180], "speed": 60, "currentLimitMa": 2500,
+ "clockClockwise": true}
 ```
 
 `color` без `palette` включает сплошной `"custom"`; `color2` без `palette`
@@ -218,6 +231,9 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 `positions_out_of_range`, перечисленные выше `*_requires_*`,
 `duplicate_gradient_positions`, `invalid_speed`, `speed_out_of_range`,
 `invalid_current_limit`, `current_limit_out_of_range`, `no_supported_fields`.
+Для `clockClockwise` неверный тип (не bool) даёт `invalid_clock_direction`.
+Режим часов включается `mode:"clock"`; у прошивки v0.4.0 он вернёт
+`unknown_mode`.
 
 ### `GET /api/schedule` и `PUT /api/schedule`
 
@@ -247,10 +263,10 @@ GET: `{"ok":true,"commands":[...]}`. PUT — полная замена:
 
 ### `GET /api/catalog`
 
-`{"ok":true,"modes":["solid", ...16],"palettes":["amber", ...14,"custom","custom2","custom3"]}`.
+`{"ok":true,"modes":["solid", ...17],"palettes":["amber", ...14,"custom","custom2","custom3"]}`.
 ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `flame`,
 `aurora`, `pulse`, `eclipse`, `orbit`, `meteor`, `tide`, `candle`, `plasma`,
-`confetti`. Встроенные палитры: `amber`, `moonlight`, `ocean`, `sunset`,
+`confetti`, `clock`. Встроенные палитры: `amber`, `moonlight`, `ocean`, `sunset`,
 `aurora`, `ember`, `sakura`, `emerald`, `nebula`, `ice`, `candy`, `forest`,
 `lavender`, `prism`; `custom` — сплошной цвет, `custom2`/`custom3` — свои
 градиенты из 2/3 цветов.
@@ -275,16 +291,17 @@ ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `fla
 
 Порт **4211**, broadcast на `255.255.255.255` и адрес .255 каждой IPv4‑сети;
 токен `MOONLAMP_DISCOVER`. Лампа отвечает JSON:
-`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.4.0"}`.
+`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.5.0"}`.
 В режиме точки `ip` = `192.168.4.1`. Приложение дополнительно ищет лампу
 активным HTTP‑сканом и по `moonlamp.local` — ответ приходит с любым из IP.
 
 ## Эффекты, палитры и плавность кольца
 
-`smooth` основан на `EffectRenderer::render(mode, palette, count, now, speed, out)`
+`smooth` основан на
+`EffectRenderer::render(mode, palette, count, now, speed, out, clockMinuteOfDay, clockClockwise)`
 без Arduino; рендер детерминирован для одинаковых входов. Подробные формулы
-режимов — в `effects.h`; контактный лист — в `../docs/effects.png`, подписи —
-`../docs/effect_contact.md`.
+режимов — в `effects.h`; контактный лист — в `../docs/effects_preview.png`
+(лист относится к 16 анимациям; часы описаны ниже).
 
 Градиент палитры теперь **замкнутый**: `samplePalette()` считает позицию по
 модулю 1, между опорными цветами применяет `smoothstep`, а после последнего
@@ -303,15 +320,49 @@ LED. `makeCustom2Palette(c1,c2,p1,p2)` и `makeCustom3Palette(c1,c2,c3,p1,p2,p3)
 градиента. Приложение повторяет алгоритм в `samplePaletteDef` для превью
 (33 цветных сэмпла) и цвета маркеров расписания.
 
+### Режим «Часы» (`MODE_CLOCK`, 17-й)
+
+`renderClock(palette, count, minuteOfDay, clockwise, out)` рисует стрелки на
+кольце из `count` диодов. Угол 0° — 12 часов, отсчёт по часовой стрелке
+(3:00 — 90°, 6:00 — 180°, 9:00 — 270°). LED 0 и LED `count-1` находятся по
+сторонам нижнего стыка; позиция LED `i` — `(i+0.5)·360/count` от низа по
+часовой стрелке. Часовая стрелка: `(час%12 + минута/60)·30°`, минутная:
+`минута·6°`. Номер LED — `lround(Δ/шаг − 0.5)` от низа (положительное
+направление — по часовой; при `clockwise=false` зеркалируется). Точное
+попадание вниз (угол 180°, например 6:00 или 18:00) зажигает оба крайних
+диода 0 и 81. Сначала рисуется часовая, затем минутная — при совпадении
+минутный цвет важнее.
+
+Роли цветов (`makeClockPalette(c1,c2,c3,colorCount)` строит `Palette` **без
+сортировки** по позициям; при рендере `stopCount` важен):
+
+- `stopCount == 1` — фон чёрный, час и минута цветом `stops[0]`;
+- `stopCount == 2` — фон `stops[0]`, обе стрелки `stops[1]`;
+- `stopCount >= 3` — фон `stops[0]`, час `stops[1]`, минута `stops[2]`.
+
+Пользовательские палитры: `custom` → один цвет; `custom2` → цвет 1 и цвет 2;
+`custom3` → цвет 1, цвет 2, цвет 3 (в порядке выбора, а не по сохранённым
+позициям градиента). Встроенные палитры передаются в `renderClock` как есть:
+берутся их первые остановки. При несинхронизированном времени
+(`clockMinuteOfDay == 0xFFFF`, любое значение `>= 1440`) все LED получают
+фон. Направление приходит из `state.clockDirection` (0 — по часовой,
+1 — против). В `serviceLeds` для `MODE_CLOCK` локальное время читается из
+NTP (`clockIsValid` + `readLocalTime`), иначе передаётся `0xFFFF`.
+Приложение повторяет эту логику в `clockRolePalette()`,
+`clockLedIndexForAngle()` и `clockLedFrame()`.
+
 ## Host‑тесты
 
 `tests/run_tests.cmd` компилирует MSVC C++17 и запускает три набора:
-`schedule_engine_test` — **120** проверок (валидация, любая минута 0..1439,
+`schedule_engine_test` — **127** проверок (валидация, любая минута 0..1439,
 несколько команд в минуту, порядок, частичные изменения, сплошной custom,
-переключение custom2/custom3, позиции/дубли, отсутствие дней, 23:59);
-`wifi_policy_test` — **79**; `effects_test` — **425** (все режимы, сплошной
-цвет на всех LED, двойной/тройной градиент с произвольными позициями,
-сортировка/замыкание/smoothstep, отсутствие шва на 82 LED, границы,
-1/2/7/96 LED, заполнение буфера, числа без NaN/Inf, детерминизм). Итог
-v0.4.0: **624 проверки, 0 ошибок**. На реальном ESP8266 прошивка не
-запускалась.
+переключение custom2/custom3, позиции/дубли, отсутствие дней, 23:59, режим
+`clock`, `clockDirection` по умолчанию 0 и сравнение в `statesEqual`);
+`wifi_policy_test` — **79**; `effects_test` — **12 010** (все режимы,
+сплошной цвет на всех LED, двойной/тройной градиент с произвольными
+позициями, сортировка/замыкание/smoothstep, отсутствие шва на 82 LED,
+границы, 1/2/7/96 LED, заполнение буфера, числа без NaN/Inf, детерминизм;
+часы: 82 LED, один/два/три цвета, 3:00, 9:00, 6:00, 18:00, 6:30, 3:45,
+23:59, 12:00, направление по/против, `0xFFFF` — только фон, перебор всех
+1440 минут × 2 направления). Итог v0.5.0: **12 216 проверок, 0 ошибок**.
+На реальном ESP8266 прошивка не запускалась.

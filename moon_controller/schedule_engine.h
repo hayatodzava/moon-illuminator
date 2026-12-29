@@ -35,7 +35,7 @@ struct LightState {
   uint8_t mode;             // ModeId
   uint8_t palette;          // 0..PALETTE_ID_COUNT-1 (14 custom, 15/16 custom2/3)
   uint8_t speed;            // 1..100
-  uint8_t reserved;
+  uint8_t clockDirection;   // 0 — по часовой, 1 — против часовой стрелки
 };
 
 // Размер 14 байт, выравнивание 2 (поля id/minuteOfDay). Команда может сохранить
@@ -79,7 +79,7 @@ inline LightState defaultState() {
   s.mode = MODE_BREATHE;
   s.palette = 0;  // amber
   s.speed = 50;
-  s.reserved = 0;
+  s.clockDirection = 0;
   return s;
 }
 
@@ -102,6 +102,7 @@ inline bool isValidState(const LightState& s) {
          s.mode < MODE_COUNT && s.palette < paletteSlotCount() &&
          s.speed >= 1 && s.speed <= 100 && s.customColor <= COLOR_MASK &&
          s.gradientColor2 <= COLOR_MASK && s.gradientColor3 <= COLOR_MASK &&
+         s.clockDirection <= 1 &&
          isValidGradientPositions(s.palette, s.gradientPositions);
 }
 
@@ -111,6 +112,7 @@ inline bool statesEqual(const LightState& a, const LightState& b) {
          a.customColor == b.customColor &&
          a.gradientColor2 == b.gradientColor2 &&
          a.gradientColor3 == b.gradientColor3 &&
+         a.clockDirection == b.clockDirection &&
          memcmp(a.gradientPositions, b.gradientPositions, 3) == 0;
 }
 

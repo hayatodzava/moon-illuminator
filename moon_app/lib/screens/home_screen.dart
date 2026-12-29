@@ -112,6 +112,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!ok) _showActionError();
   }
 
+  Future<void> _setClockClockwise(bool clockwise) async {
+    final ok = await _controller.setClockClockwise(clockwise);
+    if (!mounted) return;
+    if (!ok) _showActionError();
+  }
+
   void _showActionError() {
     final message = _controller.actionError;
     if (!mounted || message == null) return;
@@ -311,6 +317,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   },
                                 ),
                                 const SizedBox(height: 22),
+                                if (status.mode == 'clock') ...[
+                                  _ClockDirectionCard(
+                                    clockwise: status.clockClockwise,
+                                    onChanged: (value) {
+                                      if (!online) return;
+                                      unawaited(_setClockClockwise(value));
+                                    },
+                                  ),
+                                  const SizedBox(height: 14),
+                                ],
                                 _SpeedCard(
                                   status: status,
                                   speedOverride: _pendingSpeed,
@@ -364,11 +380,12 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = controller.status;
     final online = controller.isOnline;
+    final reconnecting = controller.isReconnecting;
     final portal = status?.portalActive ?? false;
     final pillColor = portal
         ? AppColors.accent
         : online
-        ? AppColors.green
+        ? (reconnecting ? AppColors.warning : AppColors.green)
         : AppColors.red;
     final pillText =
         controller.phase == ConnectionPhase.connecting ||
@@ -377,7 +394,7 @@ class _Header extends StatelessWidget {
         : portal
         ? 'Настройка'
         : online
-        ? 'В сети'
+        ? (reconnecting ? 'Проверяем связь…' : 'В сети')
         : 'Нет связи';
     return Row(
       children: [
@@ -432,46 +449,60 @@ class _Header extends StatelessWidget {
             ),
           ],
         ),
-        const Spacer(),
-        Material(
-          color: pillColor.withValues(alpha: 0.11),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(99),
-            side: BorderSide(color: pillColor.withValues(alpha: 0.25)),
-          ),
-          child: InkWell(
-            key: const Key('connection-pill'),
-            onTap: onOpenDevice,
-            borderRadius: BorderRadius.circular(99),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: pillColor,
-                      boxShadow: [
-                        BoxShadow(
-                          color: pillColor.withValues(alpha: 0.55),
-                          blurRadius: 6,
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Material(
+              color: pillColor.withValues(alpha: 0.11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(99),
+                side: BorderSide(color: pillColor.withValues(alpha: 0.25)),
+              ),
+              child: InkWell(
+                key: const Key('connection-pill'),
+                onTap: onOpenDevice,
+                borderRadius: BorderRadius.circular(99),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: pillColor,
+                          boxShadow: [
+                            BoxShadow(
+                              color: pillColor.withValues(alpha: 0.55),
+                              blurRadius: 6,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            pillText,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: pillColor,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 7),
-                  Text(
-                    pillText,
-                    style: TextStyle(
-                      color: pillColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1252,6 +1283,85 @@ class _PaletteStrip extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _ClockDirectionCard extends StatelessWidget {
+  const _ClockDirectionCard({
+    required this.clockwise,
+    required this.onChanged,
+  });
+
+  final bool clockwise;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 15, 10, 15),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceHigh.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.outline.withValues(alpha: 0.8)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.moon.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.access_time_filled_rounded,
+              size: 21,
+              color: AppColors.moon,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Направление часов',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  clockwise
+                      ? 'По часовой стрелке'
+                      : 'Против часовой стрелки',
+                  key: const Key('clock-direction-label'),
+                  style: const TextStyle(
+                    color: AppColors.moon,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Цвет 1 — фон, цвет 2 — часовая стрелка, цвет 3 — минутная. '
+                  'Для одного цвета обе стрелки одного цвета.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 11.2,
+                    color: AppColors.textMuted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Switch(
+            key: const Key('clock-direction-switch'),
+            value: clockwise,
+            onChanged: onChanged,
+          ),
+        ],
       ),
     );
   }

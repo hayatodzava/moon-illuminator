@@ -60,8 +60,12 @@ class _MoonPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final palette =
-        status?.activePalette ?? paletteForStatus('amber', kDefaultCustomColor);
+    final isClock = status?.mode == 'clock';
+    final palette = status == null
+        ? paletteForStatus('amber', kDefaultCustomColor)
+        : isClock
+        ? status!.clockPalette
+        : status!.activePalette;
     final lit = status?.outputOn ?? false;
     final powerRequested = status?.power ?? false;
     final fraction = lit
@@ -112,40 +116,88 @@ class _MoonPainter extends CustomPainter {
     }
 
     // Кольцо адресной ленты вокруг луны.
-    const dots = 36;
     final ringRadius = radius + 23;
-    for (var i = 0; i < dots; i++) {
-      final angle = -math.pi / 2 + i / dots * math.pi * 2;
-      final dotCenter =
-          center + Offset(math.cos(angle), math.sin(angle)) * ringRadius;
-      final color = samplePaletteDef(palette, i / dots);
-      if (fraction > 0) {
-        canvas.drawCircle(
-          dotCenter,
-          5.2,
-          Paint()
-            ..color = color.withValues(alpha: 0.25 * fraction)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-        );
-        canvas.drawCircle(
-          dotCenter,
-          2.05,
-          Paint()
-            ..color = Color.lerp(
-              color,
-              Colors.white,
-              0.16,
-            )!.withValues(alpha: 0.30 + 0.70 * fraction),
-        );
-      } else {
-        canvas.drawCircle(
-          dotCenter,
-          1.8,
-          Paint()
-            ..color = AppColors.textSecondary.withValues(
-              alpha: powerRequested ? 0.18 : 0.28,
-            ),
-        );
+    if (isClock && status != null) {
+      // Режим часов: рисуем все 82 диода кольца их настоящими цветами ролей.
+      // Нумерация как у железа: LED0 сразу после нижнего стыка по часовой.
+      final frame = clockLedFrame(
+        status!.clockPalette,
+        minuteOfDay: status!.currentMinuteOfDay,
+        clockwise: status!.clockClockwise,
+        count: status!.ledCount,
+      );
+      final count = frame.length;
+      for (var i = 0; i < count; i++) {
+        final angle = math.pi / 2 + (i + 0.5) / count * math.pi * 2;
+        final dotCenter =
+            center + Offset(math.cos(angle), math.sin(angle)) * ringRadius;
+        final color = frame[i];
+        if (fraction > 0) {
+          if (color.computeLuminance() > 0.01) {
+            canvas.drawCircle(
+              dotCenter,
+              5.2,
+              Paint()
+                ..color = color.withValues(alpha: 0.25 * fraction)
+                ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+            );
+            canvas.drawCircle(
+              dotCenter,
+              2.3,
+              Paint()
+                ..color = Color.lerp(
+                  color,
+                  Colors.white,
+                  0.16,
+                )!.withValues(alpha: 0.30 + 0.70 * fraction),
+            );
+          }
+        } else {
+          canvas.drawCircle(
+            dotCenter,
+            1.3,
+            Paint()
+              ..color = AppColors.textSecondary.withValues(
+                alpha: powerRequested ? 0.18 : 0.28,
+              ),
+          );
+        }
+      }
+    } else {
+      const dots = 36;
+      for (var i = 0; i < dots; i++) {
+        final angle = -math.pi / 2 + i / dots * math.pi * 2;
+        final dotCenter =
+            center + Offset(math.cos(angle), math.sin(angle)) * ringRadius;
+        final color = samplePaletteDef(palette, i / dots);
+        if (fraction > 0) {
+          canvas.drawCircle(
+            dotCenter,
+            5.2,
+            Paint()
+              ..color = color.withValues(alpha: 0.25 * fraction)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          );
+          canvas.drawCircle(
+            dotCenter,
+            2.05,
+            Paint()
+              ..color = Color.lerp(
+                color,
+                Colors.white,
+                0.16,
+              )!.withValues(alpha: 0.30 + 0.70 * fraction),
+          );
+        } else {
+          canvas.drawCircle(
+            dotCenter,
+            1.8,
+            Paint()
+              ..color = AppColors.textSecondary.withValues(
+                alpha: powerRequested ? 0.18 : 0.28,
+              ),
+          );
+        }
       }
     }
 
@@ -263,6 +315,10 @@ class _MoonPainter extends CustomPainter {
         a.gradientColor2 != b.gradientColor2 ||
         a.gradientColor3 != b.gradientColor3 ||
         !listEquals(a.gradientPositions, b.gradientPositions) ||
+        a.clockClockwise != b.clockClockwise ||
+        a.timeSynced != b.timeSynced ||
+        a.localTime != b.localTime ||
+        a.ledCount != b.ledCount ||
         a.mode != b.mode;
   }
 }

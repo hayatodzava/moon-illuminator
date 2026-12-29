@@ -219,6 +219,7 @@ class LightPatch {
     this.color2,
     this.color3,
     this.positions,
+    this.clockClockwise,
     this.currentLimitMa,
     this.speed,
   });
@@ -231,6 +232,7 @@ class LightPatch {
   final int? color2;
   final int? color3;
   final List<int>? positions;
+  final bool? clockClockwise;
   final int? currentLimitMa;
   final int? speed;
 
@@ -243,6 +245,7 @@ class LightPatch {
       color2 == null &&
       color3 == null &&
       positions == null &&
+      clockClockwise == null &&
       currentLimitMa == null &&
       speed == null;
 
@@ -255,6 +258,7 @@ class LightPatch {
     if (color2 != null) 'color2': color2,
     if (color3 != null) 'color3': color3,
     if (positions != null) 'positions': positions,
+    if (clockClockwise != null) 'clockClockwise': clockClockwise,
     if (currentLimitMa != null) 'currentLimitMa': currentLimitMa,
     if (speed != null) 'speed': speed,
   };
@@ -347,6 +351,7 @@ class DeviceStatus {
     this.gradientColor2 = kDefaultGradientColor2,
     this.gradientColor3 = kDefaultGradientColor3,
     this.gradientPositions = kDefaultGradientPositions,
+    this.clockClockwise = true,
     this.currentLimitMa = 1800,
     this.powerLimited = false,
     required this.speed,
@@ -436,6 +441,7 @@ class DeviceStatus {
       gradientColor2: gradientColor2,
       gradientColor3: gradientColor3,
       gradientPositions: gradientPositions,
+      clockClockwise: json['clockClockwise'] != false,
       currentLimitMa: currentLimitMa,
       powerLimited: json['powerLimited'] == true,
       speed: speed,
@@ -472,6 +478,7 @@ class DeviceStatus {
   final int gradientColor2;
   final int gradientColor3;
   final List<int> gradientPositions;
+  final bool clockClockwise;
   final int currentLimitMa;
   final bool powerLimited;
   final int speed;
@@ -509,6 +516,14 @@ class DeviceStatus {
     positions: gradientPositions,
   );
 
+  /// Ролевые цвета для режима часов: фон / час / минута в порядке выбора.
+  PaletteDef get clockPalette => clockRolePalette(
+    palette,
+    customColor,
+    color2: gradientColor2,
+    color3: gradientColor3,
+  );
+
   DeviceStatus withCommandsCount(int count) {
     return DeviceStatus(
       device: device,
@@ -521,6 +536,7 @@ class DeviceStatus {
       gradientColor2: gradientColor2,
       gradientColor3: gradientColor3,
       gradientPositions: gradientPositions,
+      clockClockwise: clockClockwise,
       currentLimitMa: currentLimitMa,
       powerLimited: powerLimited,
       speed: speed,

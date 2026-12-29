@@ -202,7 +202,7 @@ ty = max(end + 30, qy + qh - 190)
 d.line((qx + 44, ty, qx + qw - 44, ty), fill=BORDER, width=2)
 text(qx + qw // 2, ty + 38, "github.com/hayatodzava/", font(27, "Medium"), GOLD_DARK, anchor="mm")
 text(qx + qw // 2, ty + 78, "moon-illuminator/releases/latest", font(27, "Medium"), GOLD_DARK, anchor="mm")
-text(qx + qw // 2, ty + 132, "Файл сейчас: moon-app-0.4.0.apk", font(26), INK_SOFT, anchor="mm")
+text(qx + qw // 2, ty + 132, "Файл сейчас: moon-app-0.5.0.apk", font(26), INK_SOFT, anchor="mm")
 
 # Шаги 3–6 справа.
 steps2 = [
@@ -231,7 +231,7 @@ text(322, 3244, "Если Wi‑Fi забыли или сменили роуте�
 text(322, 3302, "Подключись к MoonLamp-Setup (пароль moonlamp), открой http://192.168.4.1/setup и выбери домашнюю сеть 2,4 ГГц.", font(33), "#F9E8CA")
 
 # Подпись.
-text(W // 2, 3453, "Луна v0.4.0  •  QR-код ведёт на страницу последнего релиза GitHub  •  инструкция для печати на A4", font(27), INK_SOFT, anchor="mm")
+text(W // 2, 3453, "Луна v0.5.0  •  QR-код ведёт на страницу последнего релиза GitHub  •  инструкция для печати на A4", font(27), INK_SOFT, anchor="mm")
 
 png = OUT / "quickstart_a4.png"
 pdf = OUT / "quickstart_a4.pdf"

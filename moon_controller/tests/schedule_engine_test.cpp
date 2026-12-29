@@ -25,7 +25,7 @@ static Command makeCommand(uint16_t id, uint16_t minute, uint8_t changes) {
 
 int main() {
   CHECK(MODE_ENUM_END == MODE_COUNT);
-  CHECK(MODE_COUNT == 16);
+  CHECK(MODE_COUNT == 17);
   CHECK(PALETTE_COUNT == 14);
   CHECK(PALETTE_ID_COUNT == PALETTE_COUNT + 3);
   CHECK(PALETTE_CUSTOM_INDEX == PALETTE_COUNT);
@@ -33,6 +33,8 @@ int main() {
   CHECK(PALETTE_CUSTOM3_INDEX == PALETTE_COUNT + 2);
   CHECK(modeIndex("solid") == 0);
   CHECK(modeIndex("confetti") == 15);
+  CHECK(modeIndex("clock") == MODE_CLOCK);
+  CHECK(modeIndex("clock") == 16);
   CHECK(modeIndex("no-such-mode") == -1);
   CHECK(paletteIndex("amber") == 0);
   CHECK(paletteIndex("prism") == 13);
@@ -52,6 +54,16 @@ int main() {
   CHECK(defaults.gradientPositions[0] == 0);
   CHECK(defaults.gradientPositions[1] == 128);
   CHECK(defaults.gradientPositions[2] == 192);
+  CHECK(defaults.clockDirection == 0);
+  LightState counterClockwise = defaults;
+  counterClockwise.clockDirection = 1;
+  CHECK(isValidState(counterClockwise));
+  CHECK(!statesEqual(defaults, counterClockwise));
+  counterClockwise.clockDirection = 2;
+  CHECK(!isValidState(counterClockwise));
+  LightState clockMode = defaults;
+  clockMode.mode = MODE_CLOCK;
+  CHECK(isValidState(clockMode));
 
   Command c = makeCommand(1, 9 * 60, CHANGE_BRIGHTNESS);
   CHECK(isValidCommand(c));

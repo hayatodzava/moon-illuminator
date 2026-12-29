@@ -130,6 +130,12 @@ const List<EffectDef> kEffects = [
     'Вспышки цвета в случайном ритме',
     Icons.celebration_rounded,
   ),
+  EffectDef(
+    'clock',
+    'Часы',
+    'Часовая и минутная стрелки на кольце показывают время',
+    Icons.access_time_filled_rounded,
+  ),
 ];
 
 const List<PaletteDef> kPalettes = [
@@ -379,6 +385,96 @@ PaletteDef paletteForStatus(
     );
   }
   return paletteFor(paletteId);
+}
+
+/// Ролевые цвета часов в порядке выбора (без сортировки по позициям):
+/// 1 цвет — час и минута им же; 2 — [фон, стрелки]; 3 — [фон, час, минута].
+PaletteDef clockRolePalette(
+  String? paletteId,
+  int customColor, {
+  int color2 = kDefaultGradientColor2,
+  int color3 = kDefaultGradientColor3,
+}) {
+  if (paletteId == kCustomPaletteId) return customPaletteForRgb(customColor);
+  if (paletteId == kCustom2PaletteId) {
+    return PaletteDef(kCustom2PaletteId, 'Свой двойной градиент', [
+      _colorFromRgb(customColor & 0xFFFFFF),
+      _colorFromRgb(color2 & 0xFFFFFF),
+    ]);
+  }
+  if (paletteId == kCustom3PaletteId) {
+    return PaletteDef(kCustom3PaletteId, 'Свой тройной градиент', [
+      _colorFromRgb(customColor & 0xFFFFFF),
+      _colorFromRgb(color2 & 0xFFFFFF),
+      _colorFromRgb(color3 & 0xFFFFFF),
+    ]);
+  }
+  return paletteFor(paletteId);
+}
+
+/// Номер диода (0..count-1), ближайшего к направлению стрелки.
+/// Угол от 12 часов по часовой стрелке; 6:00 = 180° — нижний стык.
+/// В самом низу нужно подсветить оба крайних диода, это делает clockLedFrame.
+int clockLedIndexForAngle(
+  double angleFromTwelve,
+  bool clockwise, {
+  int count = 82,
+}) {
+  var delta = angleFromTwelve - 180.0;
+  while (delta < 0) {
+    delta += 360.0;
+  }
+  while (delta >= 360.0) {
+    delta -= 360.0;
+  }
+  if (!clockwise && delta > 0) delta = 360.0 - delta;
+  final step = 360.0 / count;
+  var index = (delta / step - 0.5).round() % count;
+  if (index < 0) index += count;
+  return index;
+}
+
+/// Полный кадр часов из count диодов для превью луны и тестов.
+/// [minuteOfDay] == null — время не синхронизировано (только фон).
+List<Color> clockLedFrame(
+  PaletteDef roles, {
+  int? minuteOfDay,
+  bool clockwise = true,
+  int count = 82,
+}) {
+  Color background = const Color(0xFF000000);
+  Color hourColor = roles.colors.first;
+  Color minuteColor = roles.colors.first;
+  if (roles.colors.length == 2) {
+    background = roles.colors[0];
+    hourColor = roles.colors[1];
+    minuteColor = roles.colors[1];
+  } else if (roles.colors.length >= 3) {
+    background = roles.colors[0];
+    hourColor = roles.colors[1];
+    minuteColor = roles.colors[2];
+  }
+  final frame = List<Color>.filled(count, background, growable: false);
+  if (minuteOfDay == null || minuteOfDay < 0 || minuteOfDay >= 1440) {
+    return frame;
+  }
+  final minute = minuteOfDay % 60;
+  final hour = (minuteOfDay ~/ 60) % 12;
+  final hourAngle = (hour + minute / 60.0) * 30.0;
+  final minuteAngle = minute * 6.0;
+
+  void paint(double angle, Color color) {
+    if ((angle - 180.0).abs() < 0.001) {
+      frame[0] = color;
+      frame[count - 1] = color;
+      return;
+    }
+    frame[clockLedIndexForAngle(angle, clockwise, count: count)] = color;
+  }
+
+  paint(hourAngle, hourColor);
+  paint(minuteAngle, minuteColor);
+  return frame;
 }
 
 /// Градиент из 33 сэмплов той же функции, что и прошивка. Один цвет даёт

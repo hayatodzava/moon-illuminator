@@ -9,7 +9,7 @@ namespace moon {
 static const char* const MODE_IDS[] = {
     "solid",   "breathe", "wave",   "comet",  "stars",  "rainbow",
     "flame",   "aurora",  "pulse",  "eclipse", "orbit", "meteor",
-    "tide",    "candle",  "plasma", "confetti",
+    "tide",    "candle",  "plasma", "confetti", "clock",
 };
 static const uint8_t MODE_COUNT =
     static_cast<uint8_t>(sizeof(MODE_IDS) / sizeof(MODE_IDS[0]));
