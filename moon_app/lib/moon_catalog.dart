@@ -436,6 +436,8 @@ int clockLedIndexForAngle(
 
 /// Полный кадр часов из count диодов для превью луны и тестов.
 /// [minuteOfDay] == null — время не синхронизировано (только фон).
+/// Фон приглушается до [kClockBackgroundDim] от выбранного цвета — как в
+/// прошивке (`kClockBackgroundBrightness`), чтобы не перебивать стрелки.
 List<Color> clockLedFrame(
   PaletteDef roles, {
   int? minuteOfDay,
@@ -454,7 +456,11 @@ List<Color> clockLedFrame(
     hourColor = roles.colors[1];
     minuteColor = roles.colors[2];
   }
-  final frame = List<Color>.filled(count, background, growable: false);
+  final frame = List<Color>.filled(
+    count,
+    clockDimBackground(background),
+    growable: false,
+  );
   if (minuteOfDay == null || minuteOfDay < 0 || minuteOfDay >= 1440) {
     return frame;
   }
@@ -475,6 +481,46 @@ List<Color> clockLedFrame(
   paint(hourAngle, hourColor);
   paint(minuteAngle, minuteColor);
   return frame;
+}
+
+/// Фон часов тусклее стрелок: 15% от выбранного цвета (как в прошивке,
+/// `kClockBackgroundBrightness`). Чёрный фон остаётся чёрным.
+const double kClockBackgroundDim = 0.15;
+
+/// Приглушает цвет фона часов так же, как прошивка: round(канал · 0.15).
+Color clockDimBackground(Color color) {
+  int dim(double channel) =>
+      (channel * 255.0 * kClockBackgroundDim).round().clamp(0, 255);
+  return Color.fromARGB(255, dim(color.r), dim(color.g), dim(color.b));
+}
+
+/// Номера LED, занятых стрелками (часовая и минутная), для отрисовки превью.
+Set<int> clockHandLedIndices({
+  int? minuteOfDay,
+  bool clockwise = true,
+  int count = 82,
+}) {
+  final result = <int>{};
+  if (minuteOfDay == null ||
+      minuteOfDay < 0 ||
+      minuteOfDay >= 1440 ||
+      count <= 0) {
+    return result;
+  }
+  final minute = minuteOfDay % 60;
+  final hour = (minuteOfDay ~/ 60) % 12;
+  void add(double angle) {
+    if ((angle - 180.0).abs() < 0.001) {
+      result.add(0);
+      result.add(count - 1);
+      return;
+    }
+    result.add(clockLedIndexForAngle(angle, clockwise, count: count));
+  }
+
+  add((hour + minute / 60.0) * 30.0);
+  add(minute * 6.0);
+  return result;
 }
 
 /// Градиент из 33 сэмплов той же функции, что и прошивка. Один цвет даёт

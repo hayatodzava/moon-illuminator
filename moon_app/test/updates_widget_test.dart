@@ -73,8 +73,9 @@ void main() {
         find.text('GitHub · hayatodzava/moon-illuminator'),
         findsOneWidget,
       );
-      // v0.5.0 — установленное приложение и доступная прошивка; ESP пока v0.1.0.
-      expect(find.text('v0.5.0'), findsNWidgets(2));
+      // v0.5.1 — установленное приложение; доступная прошивка v0.5.0, ESP пока v0.1.0.
+      expect(find.text('v0.5.1'), findsOneWidget);
+      expect(find.text('v0.5.0'), findsOneWidget);
       expect(find.text('v0.6.0'), findsAtLeastNWidgets(1));
       expect(find.text('v0.1.0'), findsOneWidget);
       expect(find.byKey(const Key('download-app-button')), findsOneWidget);

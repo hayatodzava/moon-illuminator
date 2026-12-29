@@ -24,7 +24,7 @@ BG = "#F8F4EC"
 CARD = "#FFFEFA"
 BORDER = "#DED5C4"
 BLUE_PALE = "#EAF0FB"
-QR_URL = "https://github.com/hayatodzava/moon-illuminator/releases/latest"
+QR_URL = "https://github.com/hayatodzava/moon-illuminator/releases/tag/v0.5.1"
 
 
 def font(size: int, weight: str = "Regular") -> ImageFont.FreeTypeFont:
@@ -175,7 +175,7 @@ text(344, 1698, "Приложение и лампа должны быть в о�
 qx, qy, qw, qh = 214, 1790, 700, 1322
 d.rounded_rectangle((qx, qy, qx + qw, qy + qh), radius=34, fill="#FFFFFF", outline=INK, width=4)
 text(qx + qw // 2, qy + 58, "Приложение «Луна»", font(43, "Bold"), INK, anchor="mm")
-text(qx + qw // 2, qy + 113, "последняя версия для Android", font(30), INK_SOFT, anchor="mm")
+text(qx + qw // 2, qy + 113, "версия 0.5.1 для Android", font(30), INK_SOFT, anchor="mm")
 
 qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=1, border=4)
 qr.add_data(QR_URL)
@@ -197,12 +197,12 @@ for row_i, row in enumerate(matrix):
 ty = qr_top + qr_px + 42
 text(qx + qw // 2, ty, "Наведи камеру телефона", font(38, "Bold"), INK, anchor="mm")
 ty += 54
-end = paragraph(qx + 44, ty, "Открой последний релиз на GitHub, скачай APK из раздела Assets и разреши установку из браузера. Нужен интернет.", font(30), qw - 88, INK_SOFT, spacing=8)
+end = paragraph(qx + 44, ty, "Открой релиз v0.5.1 на GitHub, скачай APK из раздела Assets и разреши установку. Дальше обновления — в приложении.", font(30), qw - 88, INK_SOFT, spacing=8)
 ty = max(end + 30, qy + qh - 190)
 d.line((qx + 44, ty, qx + qw - 44, ty), fill=BORDER, width=2)
 text(qx + qw // 2, ty + 38, "github.com/hayatodzava/", font(27, "Medium"), GOLD_DARK, anchor="mm")
-text(qx + qw // 2, ty + 78, "moon-illuminator/releases/latest", font(27, "Medium"), GOLD_DARK, anchor="mm")
-text(qx + qw // 2, ty + 132, "Файл сейчас: moon-app-0.5.0.apk", font(26), INK_SOFT, anchor="mm")
+text(qx + qw // 2, ty + 78, "moon-illuminator/releases/tag/v0.5.1", font(27, "Medium"), GOLD_DARK, anchor="mm")
+text(qx + qw // 2, ty + 132, "Файл сейчас: moon-app-0.5.1.apk", font(26), INK_SOFT, anchor="mm")
 
 # Шаги 3–6 справа.
 steps2 = [
@@ -231,7 +231,7 @@ text(322, 3244, "Если Wi‑Fi забыли или сменили роуте�
 text(322, 3302, "Подключись к MoonLamp-Setup (пароль moonlamp), открой http://192.168.4.1/setup и выбери домашнюю сеть 2,4 ГГц.", font(33), "#F9E8CA")
 
 # Подпись.
-text(W // 2, 3453, "Луна v0.5.0  •  QR-код ведёт на страницу последнего релиза GitHub  •  инструкция для печати на A4", font(27), INK_SOFT, anchor="mm")
+text(W // 2, 3453, "Луна v0.5.1  •  QR-код ведёт на релиз v0.5.1  •  дальнейшие обновления — в приложении", font(27), INK_SOFT, anchor="mm")
 
 png = OUT / "quickstart_a4.png"
 pdf = OUT / "quickstart_a4.pdf"

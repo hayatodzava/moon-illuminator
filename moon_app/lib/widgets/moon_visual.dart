@@ -126,6 +126,11 @@ class _MoonPainter extends CustomPainter {
         clockwise: status!.clockClockwise,
         count: status!.ledCount,
       );
+      final handLeds = clockHandLedIndices(
+        minuteOfDay: status!.currentMinuteOfDay,
+        clockwise: status!.clockClockwise,
+        count: status!.ledCount,
+      );
       final count = frame.length;
       for (var i = 0; i < count; i++) {
         final angle = math.pi / 2 + (i + 0.5) / count * math.pi * 2;
@@ -133,7 +138,7 @@ class _MoonPainter extends CustomPainter {
             center + Offset(math.cos(angle), math.sin(angle)) * ringRadius;
         final color = frame[i];
         if (fraction > 0) {
-          if (color.computeLuminance() > 0.01) {
+          if (handLeds.contains(i)) {
             canvas.drawCircle(
               dotCenter,
               5.2,
@@ -150,6 +155,13 @@ class _MoonPainter extends CustomPainter {
                   Colors.white,
                   0.16,
                 )!.withValues(alpha: 0.30 + 0.70 * fraction),
+            );
+          } else if (color.computeLuminance() > 0.0005) {
+            // Фон уже приглушён в кадре; рисуем его мелкой тусклой точкой.
+            canvas.drawCircle(
+              dotCenter,
+              1.35,
+              Paint()..color = color.withValues(alpha: 0.85 * fraction),
             );
           }
         } else {

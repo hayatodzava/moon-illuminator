@@ -231,6 +231,14 @@ int main() {
       return a.r == b.r && a.g == b.g && a.b == b.b;
     };
     const Rgb clockBlack{0, 0, 0};
+    const Rgb dimTwoColors =
+        rgbScale({0x00, 0xC0, 0x40}, kClockBackgroundBrightness);
+    const Rgb dimThreeColors =
+        rgbScale({0xFF, 0, 0}, kClockBackgroundBrightness);
+    // Фон заметно тусклее стрелок: 15% канала вместо 100%.
+    CHECK(kClockBackgroundBrightness <= 0.2f);
+    CHECK(dimThreeColors.r < 0x40);
+    CHECK(dimTwoColors.g < 0x40);
 
     // 03:00: часовая на 3 (LED 61), минутная на 12 (верх, LED 41).
     renderClockAt(oneColor, 3 * 60);
@@ -262,11 +270,11 @@ int main() {
 
     // Два цвета: все диоды первым, часовая и минутная — вторым.
     renderClockAt(twoColors, 3 * 60);
-    CHECK(countColor({0x00, 0xC0, 0x40}) == 80);
+    CHECK(countColor(dimTwoColors) == 80);
     CHECK(countColor({0x20, 0x40, 0xFF}) == 2);
     CHECK(isColor(clockFrame[61], {0x20, 0x40, 0xFF}));
     CHECK(isColor(clockFrame[41], {0x20, 0x40, 0xFF}));
-    CHECK(isColor(clockFrame[0], {0x00, 0xC0, 0x40}));
+    CHECK(isColor(clockFrame[0], dimTwoColors));
     // 06:30: минутная внизу — оба крайних диода 0 и 81 цвета минутной;
     // часовая между 6 и 7 — LED 3 цветом часа.
     renderClockAt(twoColors, 6 * 60 + 30);
@@ -274,11 +282,11 @@ int main() {
     CHECK(isColor(clockFrame[0], {0x20, 0x40, 0xFF}));
     CHECK(isColor(clockFrame[81], {0x20, 0x40, 0xFF}));
     CHECK(isColor(clockFrame[3], {0x20, 0x40, 0xFF}));
-    CHECK(isColor(clockFrame[2], {0x00, 0xC0, 0x40}));
+    CHECK(isColor(clockFrame[2], dimTwoColors));
 
     // Три цвета: фон — первый, часовая — второй, минутная — третий.
     renderClockAt(threeColors, 6 * 60 + 30);
-    CHECK(countColor({0xFF, 0, 0}) == 79);
+    CHECK(countColor(dimThreeColors) == 79);
     CHECK(countColor({0x00, 0xFF, 0x00}) == 1);
     CHECK(countColor({0x00, 0x00, 0xFF}) == 2);
     CHECK(isColor(clockFrame[3], {0x00, 0xFF, 0x00}));
@@ -288,12 +296,12 @@ int main() {
     renderClockAt(threeColors, 3 * 60 + 45);
     CHECK(isColor(clockFrame[66], {0x00, 0xFF, 0x00}));
     CHECK(isColor(clockFrame[20], {0x00, 0x00, 0xFF}));
-    CHECK(countColor({0xFF, 0, 0}) == 80);
+    CHECK(countColor(dimThreeColors) == 80);
     // В 12:00 обе стрелки на одном диоде 41: минутный цвет перекрывает час.
     renderClockAt(threeColors, 12 * 60);
     CHECK(isColor(clockFrame[41], {0x00, 0x00, 0xFF}));
     CHECK(countColor({0x00, 0xFF, 0x00}) == 0);
-    CHECK(countColor({0xFF, 0, 0}) == 81);
+    CHECK(countColor(dimThreeColors) == 81);
     // 23:59: часовая почти у 12 — LED 40, минутная у 12 — LED 39.
     renderClockAt(threeColors, 23 * 60 + 59);
     CHECK(countColor({0x00, 0xFF, 0x00}) == 1);
@@ -304,7 +312,7 @@ int main() {
     renderClockAt(threeColors, 3 * 60, false);
     CHECK(isColor(clockFrame[20], {0x00, 0xFF, 0x00}));
     CHECK(isColor(clockFrame[41], {0x00, 0x00, 0xFF}));
-    CHECK(isColor(clockFrame[61], {0xFF, 0, 0}));
+    CHECK(isColor(clockFrame[61], dimThreeColors));
     // В 06:30 при отражении часовая уходит вправо — зеркальный LED 78.
     renderClockAt(threeColors, 6 * 60 + 30, false);
     CHECK(isColor(clockFrame[78], {0x00, 0xFF, 0x00}));
@@ -314,9 +322,9 @@ int main() {
     renderClockAt(oneColor, 0xFFFF);
     CHECK(allBlack(clockFrame, 82));
     renderClockAt(threeColors, 0xFFFF);
-    CHECK(countColor({0xFF, 0, 0}) == 82);
+    CHECK(countColor(dimThreeColors) == 82);
     renderClockAt(twoColors, 0xFFFF);
-    CHECK(countColor({0x00, 0xC0, 0x40}) == 82);
+    CHECK(countColor(dimTwoColors) == 82);
 
     // Для всех 1440 минут и обоих направлений: фон на месте, ровно одна
     // часовая и одна минутная позиция (внизу минутная может дать 2 LED).
@@ -328,7 +336,7 @@ int main() {
         CHECK(green + blue >= 1 && green + blue <= 4);
         CHECK(green >= 0 && green <= 2);
         CHECK(blue == 1 || blue == 2);
-        CHECK(countColor({0xFF, 0, 0}) == 82 - green - blue);
+        CHECK(countColor(dimThreeColors) == 82 - green - blue);
       }
     }
   }

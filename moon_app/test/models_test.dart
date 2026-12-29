@@ -568,6 +568,8 @@ void main() {
     const hourHand = Color(0xFFEE0000);
     const minuteHand = Color(0xFF00EE00);
     const bg = Color(0xFF0000EE);
+    final dimBg = clockDimBackground(bg);
+    final dimHourBg = clockDimBackground(hand);
 
     test('номер LED по углу: 3:00, 9:00, 6:00, 18:00 и обратное направление', () {
       expect(clockLedIndexForAngle(90, true), 61);
@@ -588,7 +590,7 @@ void main() {
       expect(frame.where((c) => c == const Color(0xFF000000)), hasLength(80));
     });
 
-    test('два цвета: фон = цвет 1, час и минута = цвет 2', () {
+    test('два цвета: фон = цвет 1 (15%), час и минута = цвет 2', () {
       final roles = clockRolePalette(
         'custom2',
         bg.toARGB32() & 0xFFFFFF,
@@ -598,10 +600,10 @@ void main() {
       final frame = clockLedFrame(roles, minuteOfDay: 3 * 60);
       expect(frame[61], hand);
       expect(frame[41], hand);
-      expect(frame.where((c) => c == bg), hasLength(80));
+      expect(frame.where((c) => c == dimBg), hasLength(80));
     });
 
-    test('три цвета: фон, час, минута — в порядке выбора, а не по позициям', () {
+    test('три цвета: фон (15%), час, минута — в порядке выбора, а не по позициям', () {
       final roles = clockRolePalette(
         'custom3',
         bg.toARGB32() & 0xFFFFFF,
@@ -612,7 +614,7 @@ void main() {
       final frame = clockLedFrame(roles, minuteOfDay: 3 * 60);
       expect(frame[61], hourHand);
       expect(frame[41], minuteHand);
-      expect(frame.where((c) => c == bg), hasLength(80));
+      expect(frame.where((c) => c == dimBg), hasLength(80));
     });
 
     test('6:00 и 18:00: часовая стрелка внизу зажигает LED0 и LED81', () {
@@ -627,7 +629,7 @@ void main() {
         expect(frame[0], hourHand);
         expect(frame[81], hourHand);
         expect(frame[41], minuteHand);
-        expect(frame.where((c) => c != bg), hasLength(3));
+        expect(frame.where((c) => c != dimBg), hasLength(3));
       }
     });
 
@@ -651,7 +653,7 @@ void main() {
       final noon = clockLedFrame(roles, minuteOfDay: 12 * 60);
       expect(noon[41], minuteHand);
       expect(noon.where((c) => c == hourHand), isEmpty);
-      expect(noon.where((c) => c != bg), hasLength(1));
+      expect(noon.where((c) => c != dimBg), hasLength(1));
     });
 
     test('время не синхронизировано — только фон', () {
@@ -662,12 +664,43 @@ void main() {
         color3: minuteHand.toARGB32() & 0xFFFFFF,
       );
       final frame = clockLedFrame(roles);
-      expect(frame.every((c) => c == bg), isTrue);
+      expect(frame.every((c) => c == dimBg), isTrue);
       final oneColor = clockLedFrame(clockRolePalette('custom', 0xEEEEEE));
       expect(
         oneColor.every((c) => c == const Color(0xFF000000)),
         isTrue,
       );
+    });
+
+    test('фон часов приглушается до 15% (как в прошивке kClockBackgroundBrightness)', () {
+      expect(kClockBackgroundDim, 0.15);
+      expect(clockDimBackground(const Color(0xFF00C040)), const Color(0xFF001D0A));
+      expect(clockDimBackground(const Color(0xFFFFFFFF)), const Color(0xFF262626));
+      expect(clockDimBackground(const Color(0xFF000000)), const Color(0xFF000000));
+      expect(clockDimBackground(bg), dimBg);
+      expect(clockDimBackground(hand), dimHourBg);
+      // Компоненты фона строго меньше исходных (или равны 0/1 из-за округления).
+      final roles = clockRolePalette(
+        'custom2',
+        const Color(0xFF00C040).toARGB32() & 0xFFFFFF,
+        color2: const Color(0xFF2040FF).toARGB32() & 0xFFFFFF,
+      );
+      final frame = clockLedFrame(roles, minuteOfDay: 3 * 60);
+      expect(frame[0], const Color(0xFF001D0A));
+      expect(frame[61], const Color(0xFF2040FF));
+      expect(frame[41], const Color(0xFF2040FF));
+      expect(frame[0].computeLuminance(), lessThan(frame[61].computeLuminance()));
+    });
+
+    test('номера LED стрелок для превью', () {
+      expect(clockHandLedIndices(minuteOfDay: 3 * 60), {61, 41});
+      expect(clockHandLedIndices(minuteOfDay: 9 * 60), {20, 41});
+      expect(clockHandLedIndices(minuteOfDay: 6 * 60), {0, 81, 41});
+      expect(clockHandLedIndices(minuteOfDay: 6 * 60 + 30), {0, 81, 3});
+      expect(clockHandLedIndices(minuteOfDay: 12 * 60), {41});
+      expect(clockHandLedIndices(minuteOfDay: 3 * 60, clockwise: false), {20, 41});
+      expect(clockHandLedIndices(), isEmpty);
+      expect(clockHandLedIndices(minuteOfDay: 1440), isEmpty);
     });
 
     test('встроенные палитры: 3+ цветов — фон/час/минута; перебор всех минут', () {
@@ -682,7 +715,10 @@ void main() {
           expect(frame[20], roles.colors[1]);
           expect(frame[41], roles.colors[1]);
         }
-        expect(frame.where((c) => c == roles.colors[0]).length, greaterThan(75));
+        expect(
+          frame.where((c) => c == clockDimBackground(roles.colors[0])).length,
+          greaterThan(75),
+        );
       }
       final roles = clockRolePalette(
         'custom3',
@@ -698,7 +734,7 @@ void main() {
             clockwise: clockwise,
           );
           expect(frame, hasLength(82));
-          final lit = frame.where((c) => c != bg).length;
+          final lit = frame.where((c) => c != dimBg).length;
           expect(lit, inInclusiveRange(1, 4));
           expect(frame.where((c) => c == hourHand).length, inInclusiveRange(0, 2));
           expect(

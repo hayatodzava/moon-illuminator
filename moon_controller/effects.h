@@ -222,6 +222,10 @@ inline Palette makeClockPalette(uint32_t c1, uint32_t c2 = 0,
   return palette;
 }
 
+// Фон часов намеренно тусклее стрелок: 15% от выбранного цвета. Иначе при
+// двух-трёх цветах ровный фон перебивает свет стрелок.
+constexpr float kClockBackgroundBrightness = 0.15f;
+
 // pos зацикливается: 0.0 и 1.0 — одна и та же точка. Для замкнутого кольца
 // последний цвет плавно возвращается к первому, поэтому на стыке LED 81→0 нет
 // скачка градиента. Между соседними опорными цветами — smoothstep.
@@ -345,8 +349,9 @@ class EffectRenderer {
   // расположены по сторонам нижнего стыка и вместе указывают на 6 часов.
   // Роли цветов (Palette от makeClockPalette):
   //   1 цвет  — фон выключен, час и минута одним цветом;
-  //   2 цвета — фон = stops[0], час и минута = stops[1];
-  //   3 цвета — фон = stops[0], час = stops[1], минута = stops[2].
+  //   2 цвета — фон = stops[0] (тусклый, kClockBackgroundBrightness),
+  //             час и минута = stops[1];
+  //   3 цвета — фон = stops[0] (тусклый), час = stops[1], минута = stops[2].
   // Если стрелки совпали на одном диоде, минутная показывает свой цвет.
   void renderClock(const Palette& palette, uint16_t count,
                    uint16_t minuteOfDay, bool clockwise, Rgb* out) const {
@@ -363,7 +368,8 @@ class EffectRenderer {
       hourColor = palette.stops[1];
       minuteColor = palette.stops[2];
     }
-    for (uint16_t i = 0; i < count; ++i) out[i] = background;
+    const Rgb dimBackground = rgbScale(background, kClockBackgroundBrightness);
+    for (uint16_t i = 0; i < count; ++i) out[i] = dimBackground;
     if (minuteOfDay >= 1440) return;  // время ещё не синхронизировано
 
     const uint16_t minute = minuteOfDay % 60;

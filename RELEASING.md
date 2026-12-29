@@ -17,11 +17,11 @@
 
 ```json
 {
-  "version": "0.5.0",
-  "file": "moon-controller-0.5.0.bin",
-  "sha256": "ad5115680ef3612366b6ca8b2d12612b6d5d1a9401ec3b1cd034a76fddfdb755",
-  "size": 414512,
-  "notes": "Режим «Часы» на кольце, направление стрелок, автозакрытие окна подключения и гистерезис связи."
+  "version": "0.5.1",
+  "file": "moon-controller-0.5.1.bin",
+  "sha256": "89b68ff5d34641ef568ae03d14dc984705b363e04fa67d6474f79568c8b279ce",
+  "size": 414576,
+  "notes": "Режим «Часы»: фон 15 % яркости, направление стрелок; автозакрытие окна подключения и гистерезис связи."
 }
 ```
 
@@ -34,16 +34,20 @@
 
 1. **Поднять версии.**
    - прошивка: `FIRMWARE_VERSION` в `moon_controller/config.h`;
-   - приложение: `version:` в `moon_app/pubspec.yaml` (например `0.5.0+5`) и
+   - приложение: `version:` в `moon_app/pubspec.yaml` (например `0.5.1+6`) и
      `kAppVersion`/`kAppBuild` в `moon_app/lib/app_info.dart` — тест
      `app_info_test` в `updater_test.dart` следит за совпадением;
-   - при необходимости обновить заметки в `README.md`.
+   - при необходимости обновить заметки в `README.md`;
+   - A4-лист: в `tool/make_quickstart.py` обновить `QR_URL` на тег выпуска
+     (`.../releases/tag/vX.Y.Z`), подписи версии и имени файла, затем
+     перегенерировать `docs/quickstart/quickstart_a4.png`/`.pdf`. QR ведёт на
+     конкретный релиз, а дальнейшие обновления приложение находит само.
 2. **Собрать и проверить прошивку.**
 
    ```powershell
    arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --build-path .tools/build_moon moon_controller
    .\moon_controller\tests\run_tests.cmd
-   Copy-Item .tools\build_moon\moon_controller.ino.bin moon_controller\dist\moon-controller-0.5.0.bin -Force
+   Copy-Item .tools\build_moon\moon_controller.ino.bin moon_controller\dist\moon-controller-0.5.1.bin -Force
    ```
 
 3. **Собрать и проверить приложение.**
@@ -53,7 +57,7 @@
    flutter analyze
    flutter test
    flutter build apk --release
-   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\moon-app-0.5.0.apk -Force
+   Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\moon-app-0.5.1.apk -Force
    ```
 
    Новые зависимости проверять на отсутствие `jni`: `path_provider_android`
@@ -64,9 +68,9 @@
    регистре, размер в байтах):
 
    ```powershell
-   Get-FileHash moon_controller\dist\moon-controller-0.5.0.bin -Algorithm SHA256
-   Get-FileHash moon_app\dist\moon-app-0.5.0.apk -Algorithm SHA256
-   (Get-Item moon_controller\dist\moon-controller-0.5.0.bin).Length
+   Get-FileHash moon_controller\dist\moon-controller-0.5.1.bin -Algorithm SHA256
+   Get-FileHash moon_app\dist\moon-app-0.5.1.apk -Algorithm SHA256
+   (Get-Item moon_controller\dist\moon-controller-0.5.1.bin).Length
    ```
 
 5. **Закоммитить исходники и поставить тег** `vX.Y.Z`, затем запушить ветку и
@@ -75,9 +79,9 @@
    лежат файлы):
 
    ```powershell
-   gh release create v0.5.0 --repo hayatodzava/moon-illuminator `
-     --title "Луна v0.5.0" --notes-file RELEASE_NOTES.md `
-     moon-app-0.5.0.apk moon-controller-0.5.0.bin firmware.json
+   gh release create v0.5.1 --repo hayatodzava/moon-illuminator `
+     --title "Луна v0.5.1" --notes-file RELEASE_NOTES.md `
+     moon-app-0.5.1.apk moon-controller-0.5.1.bin firmware.json
    ```
 
    Проверить, что релиз не черновик и не «pre-release», а `releases/latest`

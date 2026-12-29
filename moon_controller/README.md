@@ -1,17 +1,17 @@
-# Прошивка «Луна» v0.5.0 для ESP8266 D1 mini Pro
+# Прошивка «Луна» v0.5.1 для ESP8266 D1 mini Pro
 
 Управляет 82 WS2812B в замкнутом кольце на D5, читает комнатный DS18B20 на
 D7, поднимает Wi‑Fi‑портал, принимает HTTP API, обновляется по Wi‑Fi и хранит
-настройки в EEPROM. Версия для OTA: **`0.5.0`**.
+настройки в EEPROM. Версия для OTA: **`0.5.1`**.
 
 ## Файлы
 
 | Файл | Назначение |
 |---|---|
 | `moon_controller.ino` | Прошивка: Wi‑Fi, HTTP, OTA, расписание, EEPROM, вывод LED. |
-| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.5.0"`, границы лимита тока, имя/пароль точки, тайминги. |
+| `config.h` | Пины, `LED_COUNT=82`, `FIRMWARE_VERSION="0.5.1"`, границы лимита тока, имя/пароль точки, тайминги. |
 | `catalog.h` | ID 17 режимов (`clock` добавлен последним) и 17 палитр: 14 встроенных + `custom`, `custom2`, `custom3`. |
-| `effects.h` | 17 режимов (16 анимаций + `MODE_CLOCK`), `Rgb24`, `Palette` с позициями, `makeCustomPalette()` (1 цвет), `makeCustom2Palette()`, `makeCustom3Palette()`, `makeClockPalette()` (роли без сортировки), `renderClock()`, циклический `samplePalette()`. |
+| `effects.h` | 17 режимов (16 анимаций + `MODE_CLOCK`), `Rgb24`, `Palette` с позициями, `makeCustomPalette()` (1 цвет), `makeCustom2Palette()`, `makeCustom3Palette()`, `makeClockPalette()` (роли без сортировки), `renderClock()` (фон — `kClockBackgroundBrightness`), циклический `samplePalette()`. |
 | `wire_utils.h` | Разбор HEX/беззнаковых значений для Wi‑Fi формы. |
 | `wifi_policy.h/.cpp` | Чистая политика первого подключения, fallback точки и забывания сети. |
 | `schedule_engine.h` | Ежедневное расписание на 24 часа без дней недели; тестируется на ПК. |
@@ -28,10 +28,10 @@ arduino-cli compile --fqbn "esp8266:esp8266:d1_mini:eesz=4M2M" --warnings defaul
 .\moon_controller\tests\run_tests.cmd
 ```
 
-Финальная сборка v0.5.0: RAM 37 548 / 80 192 (46 %), IRAM 61 459 / 65 536
-(93 %), flash‑код 372 016 / 1 048 576 (35 %). Бинарник
-`moon-controller-0.5.0.bin` — **414 512 байт**, SHA‑256
-`ad5115680ef3612366b6ca8b2d12612b6d5d1a9401ec3b1cd034a76fddfdb755`,
+Финальная сборка v0.5.1: RAM 37 548 / 80 192 (46 %), IRAM 61 459 / 65 536
+(93 %), flash‑код 372 080 / 1 048 576 (35 %). Бинарник
+`moon-controller-0.5.1.bin` — **414 576 байт**, SHA‑256
+`89b68ff5d34641ef568ae03d14dc984705b363e04fa67d6474f79568c8b279ce`,
 заголовок `0xE9`. Arduino CLI с конфигурацией Arduino IDE дал побайтно тот же
 бинарник. `static_assert` проверяет размеры `LightState=18`, `Command=14`,
 старая раскладка v3=508, новая `PersistedConfig` v4=**466 байт** ≤512.
@@ -43,8 +43,8 @@ Flash Size **`4MB (FS:2MB OTA:~1019KB)`**, Erase Flash `All Flash Contents`.
 другой скетчбук/CLI, при `FastLED.h: No such file` проверьте, что все четыре
 библиотеки лежат в его `libraries`.
 
-**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.5.0
-обновление возможно из приложения v0.5.0; прошивка отдаёт `/api/status` с
+**Первая OTA‑версия — только USB:** v0.1.0 не знала `/api/update`. В v0.5.1
+обновление возможно из приложения v0.5.1; прошивка отдаёт `/api/status` с
 `version` и принимает образ. При несовпадении `real/configured` flash в
 Serial — пересобрать с правильным FQBN/Flash Size. На реальной плате
 авторами не запускалось, проверены сборка и host‑тесты.
@@ -76,9 +76,9 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 
 ## `config.h`
 
-| Константа | v0.5.0 | Смысл |
+| Константа | v0.5.1 | Смысл |
 |---|---|---|
-| `FIRMWARE_VERSION` | `"0.5.0"` | `/api/status`, mDNS TXT и OTA. |
+| `FIRMWARE_VERSION` | `"0.5.1"` | `/api/status`, mDNS TXT и OTA. |
 | `LED_PIN` / `TEMP_PIN` | D5 / D7 | Лента / 1‑Wire. |
 | `LED_COUNT` | 82 | Замкнутое кольцо, стык внизу. |
 | `CURRENT_LIMIT_MA` | 1800 | Умолчание лимита, меняется в приложении и хранится в EEPROM. |
@@ -97,7 +97,7 @@ Serial — пересобрать с правильным FQBN/Flash Size. На 
 - Нет сети 30 с → AP поднимается, но `WiFi.begin` продолжает попытки каждые
   20 с даже при открытом портале; успешное подключение гасит портал.
 - mDNS: `moonlamp.local`, HTTP‑сервис и TXT `device=moonlamp`,
-  `version=0.5.0`. mDNS полезен для имени, но приложение находит лампу также
+  `version=0.5.1`. mDNS полезен для имени, но приложение находит лампу также
   активным HTTP‑сканом /24 и UDP‑broadcast.
 - `POST /api/wifi/forget`: отвечает `{ok:true,forgetScheduled:true,delayMs:700}`,
   через ~0,7 с стирает SSID/пароль из EEPROM, отключает STA, останавливает
@@ -148,7 +148,7 @@ gradientColor3` (3), `gradientPositions[3]` (0..255), `power`, `brightness`
   `daysMask`/`enabled` отбрасываются (команды ежедневные), `customColor`
   получает `#FFB86B`, лимит — 1800, новые градиенты — умолчания. Битый/чужой
   CRC → пустой конфиг с точкой настройки.
-- **Обновление v0.4.0 → v0.5.0:** раскладка остаётся **v4** (466 байт),
+- **Обновление v0.4.0 → v0.5.0 → v0.5.1:** раскладка остаётся **v4** (466 байт),
   миграция не нужна. Прежний резервный байт `LightState` стал
   `clockDirection`: 0 — часы по часовой, 1 — против; у сохранений v0.4 он
   был 0, поэтому после обновления часы идут по часовой. Wi‑Fi, лимит тока,
@@ -166,7 +166,7 @@ JSON UTF‑8, HTTP/1.1 порт 80. Неизвестные поля игнори
 
 ```json
 {
-  "device": "moonlamp", "version": "0.5.0",
+  "device": "moonlamp", "version": "0.5.1",
   "power": true, "brightness": 70, "mode": "breathe", "palette": "custom3",
   "color": 3368652, "color2": 2280584, "color3": 16731530,
   "positions": [20, 100, 180],
@@ -291,7 +291,7 @@ ID режимов: `solid`, `breathe`, `wave`, `comet`, `stars`, `rainbow`, `fla
 
 Порт **4211**, broadcast на `255.255.255.255` и адрес .255 каждой IPv4‑сети;
 токен `MOONLAMP_DISCOVER`. Лампа отвечает JSON:
-`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.5.0"}`.
+`{"device":"moonlamp","hostname":"moonlamp","ip":"192.168.1.42","port":80,"version":"0.5.1"}`.
 В режиме точки `ip` = `192.168.4.1`. Приложение дополнительно ищет лампу
 активным HTTP‑сканом и по `moonlamp.local` — ответ приходит с любым из IP.
 
@@ -337,8 +337,15 @@ LED. `makeCustom2Palette(c1,c2,p1,p2)` и `makeCustom3Palette(c1,c2,c3,p1,p2,p3)
 сортировки** по позициям; при рендере `stopCount` важен):
 
 - `stopCount == 1` — фон чёрный, час и минута цветом `stops[0]`;
-- `stopCount == 2` — фон `stops[0]`, обе стрелки `stops[1]`;
-- `stopCount >= 3` — фон `stops[0]`, час `stops[1]`, минута `stops[2]`.
+- `stopCount == 2` — фон `stops[0]` (приглушённый), обе стрелки `stops[1]`;
+- `stopCount >= 3` — фон `stops[0]` (приглушённый), час `stops[1]`,
+  минута `stops[2]`.
+
+Фон намеренно тусклее стрелок: `kClockBackgroundBrightness = 0.15f`, каждый
+фоновый диод получает `rgbScale(background, 0.15)` (каналы округляются к
+ближайшему: `0xFF0000` → `0x260000`). Стрелки рисуются полным цветом
+`stops[1]`/`stops[2]`, поэтому при двух-трёх цветах ровный фон не перебивает
+их. У `stopCount == 1` фон чёрный и остаётся чёрным.
 
 Пользовательские палитры: `custom` → один цвет; `custom2` → цвет 1 и цвет 2;
 `custom3` → цвет 1, цвет 2, цвет 3 (в порядке выбора, а не по сохранённым
@@ -349,7 +356,8 @@ LED. `makeCustom2Palette(c1,c2,p1,p2)` и `makeCustom3Palette(c1,c2,c3,p1,p2,p3)
 1 — против). В `serviceLeds` для `MODE_CLOCK` локальное время читается из
 NTP (`clockIsValid` + `readLocalTime`), иначе передаётся `0xFFFF`.
 Приложение повторяет эту логику в `clockRolePalette()`,
-`clockLedIndexForAngle()` и `clockLedFrame()`.
+`clockLedIndexForAngle()`, `clockLedFrame()` и `clockDimBackground()`
+(фон 15 %).
 
 ## Host‑тесты
 
@@ -358,11 +366,12 @@ NTP (`clockIsValid` + `readLocalTime`), иначе передаётся `0xFFFF`
 несколько команд в минуту, порядок, частичные изменения, сплошной custom,
 переключение custom2/custom3, позиции/дубли, отсутствие дней, 23:59, режим
 `clock`, `clockDirection` по умолчанию 0 и сравнение в `statesEqual`);
-`wifi_policy_test` — **79**; `effects_test` — **12 010** (все режимы,
+`wifi_policy_test` — **79**; `effects_test` — **12 013** (все режимы,
 сплошной цвет на всех LED, двойной/тройной градиент с произвольными
 позициями, сортировка/замыкание/smoothstep, отсутствие шва на 82 LED,
 границы, 1/2/7/96 LED, заполнение буфера, числа без NaN/Inf, детерминизм;
 часы: 82 LED, один/два/три цвета, 3:00, 9:00, 6:00, 18:00, 6:30, 3:45,
 23:59, 12:00, направление по/против, `0xFFFF` — только фон, перебор всех
-1440 минут × 2 направления). Итог v0.5.0: **12 216 проверок, 0 ошибок**.
+1440 минут × 2 направления; фон часов — 15 % от цвета, стрелки не
+приглушаются). Итог v0.5.1: **12 219 проверок, 0 ошибок**.
 На реальном ESP8266 прошивка не запускалась.

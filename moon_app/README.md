@@ -1,4 +1,4 @@
-# Приложение «Луна» v0.5.0 (Flutter, Android)
+# Приложение «Луна» v0.5.1 (Flutter, Android)
 
 Пульт для светильника «Луна»: питание и яркость, **лимит потребления мА**,
 16 анимаций и режим **«Часы»** (17‑й), 14 встроенных палитр, **сплошной свой
@@ -16,15 +16,16 @@
 
 ## Установка и сборка
 
-APK v0.5.0: `dist/moon-app-0.5.0.apk`, **55 557 171 байт**, SHA‑256
-`1e7cbea6f9225df88e130b65bab85a833e6843198519df5595da48609cd639ef`.
-Package `ru.moonlamp.moon_app`, versionName 0.5.0, versionCode 5, minSdk 24,
+APK v0.5.1: `dist/moon-app-0.5.1.apk`, **55 557 171 байт**, SHA‑256
+`7a51e1f988b8a9595c2205e4dfb49d39187e46533892a9b9c467dbec7fa717a7`.
+Package `ru.moonlamp.moon_app`, versionName 0.5.1, versionCode 6, minSdk 24,
 targetSdk 36, подпись v2 действительна (Android Debug key). Для пользователей
 файл публикуется в
 [GitHub Releases](https://github.com/hayatodzava/moon-illuminator/releases/latest).
 
-Установите APK v0.5.0 поверх v0.4.0 (та же подпись) вручную. Дальше приложение
-само проверяет GitHub и предлагает скачать новый APK. Прошивка v0.5.0 ставится
+Установите APK v0.5.1 поверх v0.5.0 или v0.4.0 (та же подпись) вручную. Дальше
+приложение само проверяет GitHub и предлагает скачать новый APK. Прошивка
+v0.5.1 ставится
 из экрана «Обновления» на лампу с OTA (v0.2.0+); первая v0.2.0 при старом
 v0.1.0 — по USB. Смена keystore потребует переустановки.
 
@@ -76,7 +77,11 @@ flutter build apk --release
   найдено несколько ламп — кликабельные карточки выбора прямо на главном.
 - **Режим «Часы».** 17‑я карточка в сетке. Превью луны рисует все 82 LED
   кольца: цветные точки стрелок по настоящим углам (часовая плавно,
-  минутная по минутам) и фоновые LED цветом роли. `clockLedFrame()` —
+  минутная по минутам) и фоновые LED — фон приглушён до **15 %** от
+  выбранного цвета (`clockDimBackground`, как `kClockBackgroundBrightness` в
+  прошивке), чтобы не перебивать стрелки; `clockHandLedIndices()` отмечает
+  LED стрелок, их превью рисует с полной яркостью и свечением.
+  `clockLedFrame()` —
   точная копия прошивочного `renderClock()`: 0° — 12 часов, 90° — 3:00,
   180° — 6:00 (внизу горят оба крайних диода LED0/LED81), минутная
   перекрывает часовую при совпадении, без синхронизированного времени —
@@ -163,9 +168,9 @@ flutter build apk --release
 | Файл | Назначение |
 |---|---|
 | `main.dart` | `MoonApp`: тема, русская локаль, `MoonController`, `UpdateManager`, авто‑проверка обновлений. |
-| `app_info.dart` | `kAppVersion='0.5.0'`, `kAppBuild=5`, репозиторий, `compareVersions`. |
+| `app_info.dart` | `kAppVersion='0.5.1'`, `kAppBuild=6`, репозиторий, `compareVersions`. |
 | `app_theme.dart` | Тёмная Material 3 тема, палитра, `NightBackground`. |
-| `moon_catalog.dart` | 17 режимов (16 анимаций + `clock`), 14 встроенных палитр, `customPaletteForRgb` (1 цвет), `customGradientPalette` (2/3 цвета + позиции), `samplePaletteDef`, `paletteForStatus`, `clockRolePalette`, `clockLedIndexForAngle`, `clockLedFrame`. |
+| `moon_catalog.dart` | 17 режимов (16 анимаций + `clock`), 14 встроенных палитр, `customPaletteForRgb` (1 цвет), `customGradientPalette` (2/3 цвета + позиции), `samplePaletteDef`, `paletteForStatus`, `clockRolePalette`, `clockLedIndexForAngle`, `clockLedFrame`, `clockDimBackground`/`kClockBackgroundDim` (фон часов 15 %), `clockHandLedIndices`. |
 | `models.dart` | `DeviceStatus` (`customColor`, `gradientColor2`, `gradientColor3`, `gradientPositions`, `clockClockwise`, лимит, `clockPalette`, `currentMinuteOfDay`), `LightPatch` (`color2`, `color3`, `positions`, `clockClockwise`), `ScheduleCommand`, бакеты `scheduleStep*`. |
 | `moon_api.dart` | HTTP: `/api/status`, `/api/state`, `/api/schedule`, `/api/wifi/forget`, multipart `/api/update`, перевод ошибок и старых 404. |
 | `controller.dart` | Подключение/поиск, опрос, очередь изменений, расписание, `setCustomColor`, `setCurrentLimit`, `setClockClockwise`, `forgetWifi`, `installFirmware`; гистерезис связи (`offlineGrace=12 с`, `offlineMinimumFailures=2`, `isReconnecting`), `clock` для тестов. |
@@ -179,23 +184,25 @@ flutter build apk --release
 | `screens/updates_screen.dart` | Карточки приложения и прошивки, версии, скачивание/загрузка, предупреждения. |
 | `widgets/color_picker_dialog.dart` | HSV‑колор‑пикер: квадрат насыщенности/яркости, оттенок, HEX, пресеты, предпросмотр. |
 | `widgets/gradient_editor_dialog.dart` | Редактор «Свой двойной/тройной градиент»: выбор цветов, ползунки позиций 0..255, «Равномерно», мини‑кольцо/полоса, валидация совпадений. |
-| `widgets/moon_visual.dart` | `CustomPainter` луны, свечения и кольца LED с учётом custom‑цвета; в режиме часов — 82 LED по `clockLedFrame()`. |
+| `widgets/moon_visual.dart` | `CustomPainter` луны, свечения и кольца LED с учётом custom‑цвета; в режиме часов — 82 LED по `clockLedFrame()`, яркие стрелки по `clockHandLedIndices()`, тусклый фон. |
 
 ## Тесты и проверка
 
 Последняя проверка 29.12.2026: `flutter analyze` — **0 замечаний**,
-`flutter test` — **135 тестов прошло**, **7 golden‑сценариев, 11 PNG** в
+`flutter test` — **137 тестов прошло**, **7 golden‑сценариев, 11 PNG** в
 `test/goldens/`. APK release собран, **55 557 171 байт**, SHA‑256
-`1e7cbea6f9225df88e130b65bab85a833e6843198519df5595da48609cd639ef`,
-versionCode 5/versionName 0.5.0, v2‑подпись действительна. На
+`7a51e1f988b8a9595c2205e4dfb49d39187e46533892a9b9c467dbec7fa717a7`,
+versionCode 6/versionName 0.5.1, v2‑подпись действительна. На
 Android‑устройстве или эмуляторе приложение не запускалось — только тесты и
 сборка.
 
 - `models_test.dart` — сплошной custom (один цвет, без блика), двойной/тройной
   градиент (порядок, позиции, smoothstep, замыкание), бакеты 5 минут,
   `ScheduleCommand`, `LightPatch` с color2/color3/positions, `DeviceStatus`
-  v0.4/совместимость, `DeviceEndpoint`,
-  `DiscoveredDevice`.
+  v0.4/v0.5/совместимость, `DeviceEndpoint`, `DiscoveredDevice`; режим часов —
+  `clockLedIndexForAngle`, `clockLedFrame` (роли 1/2/3 цветов, 3:00, 6:00,
+  18:00, 6:30, 3:45, 23:59, 12:00, направление, перебор 1440 минут × 2),
+  `clockDimBackground` (фон 15 %, как в прошивке), `clockHandLedIndices`.
 - `moon_api_test.dart` — HTTP‑контракт, multipart OTA, забывание Wi‑Fi,
   `currentLimitMa`/`color`, текст ошибок/старых 404.
 - `controller_test.dart` — подключение, очередь, расписание, `forgetWifi`,
@@ -233,7 +240,7 @@ Android‑устройстве или эмуляторе приложение н
 используют `FakeUpdateFeed`/`MockClient`, файловые операции обёрнуты в
 `tester.runAsync`, `UpdateManager.clock` фиксирует время для golden.
 
-## Ограничения v0.5.0
+## Ограничения v0.5.1
 
 - Только Android (папка `android/`, без iOS/web/desktop).
 - Самообновление APK открывает ссылку в браузере, а не устанавливает внутри
@@ -249,15 +256,16 @@ Android‑устройстве или эмуляторе приложение н
 - В `DeviceStatus` для совместимости со старой прошивкой отсутствующие поля
   получают умолчания (`#FFB86B`, синий, розовый, позиции [0,128,192], лимит
   1800, `clockClockwise=true`). Цвета/градиенты/лимит реально меняются с
-  прошивкой v0.4.0, режим часов и направление — только с v0.5.0; старая
-  прошивка на `mode:"clock"` ответит `unknown_mode`.
+  прошивкой v0.4.0, режим часов и направление — с v0.5.0, приглушённый
+  фон часов (15 %) — с v0.5.1: прошивка v0.5.0 светит фоном в полную силу,
+  а старая прошивка на `mode:"clock"` ответит `unknown_mode`.
 - В команде расписания `custom2/custom3` не хранят копию цветов/позиций: при
   срабатывании используется текущий сохранённый градиент в лампе. Снимок
   цвета поддерживается только для сплошного `custom`.
 - Часовой пояс света задаётся прошивкой; отдельной настройки часового пояса
   в приложении нет.
-- На реальном ESP8266/телефоне/роутере v0.5.0 не проверялась: только
-  автоматические тесты, MockClient, сборка APK и прошивки. Ход стрелок на
-  физической ленте, NTP‑время, авто‑закрытие окна подключения и отсутствие
+- На реальном ESP8266/телефоне/роутере v0.5.1 не проверялась: только
+  автоматические тесты, MockClient, сборка APK и прошивки. Ход стрелок и
+  визуальная разница 15%-го фона на физической ленте, NTP‑время, авто‑закрытие окна подключения и отсутствие
   мигания при реальных обрывах Wi‑Fi на устройстве не наблюдались. Подпись
   Android Debug key.
